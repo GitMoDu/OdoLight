@@ -9,6 +9,75 @@
 #include <SK6812.h> // https://github.com/Electry/Arduino_SK6812
 
 #include "ColorConverter.h"
+#include "Animation.h"
+#include "Dither.h"
+
+
+struct HallAnimationPoint
+{
+	uint16_t WhiteIntensity = 0;
+	uint16_t RgbIntensity = 0;
+	uint16_t HueProgress = 0;
+};
+
+template<const uint16_t HuePeriod>
+class HallAnimation : public Animation::TemplateAnimator<HallAnimationPoint>
+{
+private:
+	using BaseAnimation = Animation::TemplateAnimator<HallAnimationPoint>;
+
+	using BaseAnimation::Start;
+	using BaseAnimation::End;
+	using BaseAnimation::Finished;
+
+	using BaseAnimation::ScaleElapsed;
+	using BaseAnimation::ScaleProgress;
+
+protected:
+	virtual void StepPoint(const uint32_t timestamp, const uint32_t animationElapsed, HallAnimationPoint& animationPoint) final
+	{
+		const uint16_t hueElapsed = timestamp % ((uint32_t)HuePeriod + 1);
+		animationPoint.HueProgress = (((uint32_t)hueElapsed) * UINT16_MAX) / HuePeriod;
+
+		if (Finished)
+		{
+			animationPoint.WhiteIntensity = End.WhiteIntensity;
+		}
+		else
+		{
+			animationPoint.WhiteIntensity = ScaleElapsed(animationElapsed, Start.WhiteIntensity, End.WhiteIntensity);
+		}
+		if (Finished)
+		{
+			animationPoint.RgbIntensity = End.RgbIntensity;
+		}
+		else
+		{
+			animationPoint.RgbIntensity = ScaleElapsed(animationElapsed, Start.RgbIntensity, End.RgbIntensity);
+		}
+	}
+
+	virtual const bool AnimateToPoint(HallAnimationPoint& startPoint, HallAnimationPoint& endPoint) final
+	{
+		if (Finished
+			&& End.WhiteIntensity == endPoint.WhiteIntensity
+			&& End.RgbIntensity == endPoint.RgbIntensity)
+		{
+			// Skip new animation, already there.
+			return false;
+		}
+		else
+		{
+			Start.WhiteIntensity = startPoint.WhiteIntensity;
+			Start.RgbIntensity = startPoint.RgbIntensity;
+
+			End.WhiteIntensity = endPoint.WhiteIntensity;
+			End.RgbIntensity = endPoint.RgbIntensity;
+
+			return true;
+		}
+	}
+};
 
 template<const uint8_t LedPin,
 	const uint8_t LedCount,
@@ -17,84 +86,41 @@ template<const uint8_t LedPin,
 class AnimatorTask : private Task
 {
 private:
-	struct AnimationPoint
-	{
-		uint8_t WhiteIntensity = 0;
-		uint8_t RgbIntensity = 0;
-	};
-
-	class Animation
-	{
-	public:
-		uint32_t StartTimestamp = 0;
-		uint32_t DurationMillis = 0;
-
-		AnimationPoint Start{};
-		AnimationPoint End{};
-
-		bool Finished = false;
-
-	public:
-		const uint8_t GetRgbIntensity(const uint32_t elapsed)
-		{
-			if (Finished)
-			{
-				return End.RgbIntensity;
-			}
-			else
-			{
-				return ScaleElapsed(elapsed, Start.RgbIntensity, End.RgbIntensity);
-			}
-		}
-
-		const uint8_t GetWhiteIntensity(const uint32_t elapsed)
-		{
-			if (Finished)
-			{
-				return End.WhiteIntensity;
-			}
-			else
-			{
-				return ScaleElapsed(elapsed, Start.WhiteIntensity, End.WhiteIntensity);
-			}
-		}
-
-	private:
-		const uint8_t ScaleElapsed(const uint32_t elapsed, const uint8_t start, const uint8_t end)
-		{
-			return ScaleProgress((uint16_t)(((uint64_t)elapsed * UINT16_MAX) / DurationMillis), start, end);
-		}
-
-		const uint8_t ScaleProgress(const uint16_t progress, const uint8_t start, const uint8_t end)
-		{
-			return (((uint32_t)start * (UINT16_MAX - progress)) / UINT16_MAX)
-				+ (((uint32_t)end * progress) / UINT16_MAX);
-		}
-	};
-
-private:
 	SK6812 LedDriver;
 
 private:
-	Animation CurrentAnimation{};
-	AnimationPoint LastPoint{};
+	HallAnimation<HuePeriod> CurrentAnimation{};
+	HallAnimationPoint LastPoint{};
+
+	static const uint8_t DitherModulus = 8;
+
+	DitherPalette<RGBW, DitherModulus> Dither{};
 
 public:
 	AnimatorTask(Scheduler& scheduler)
-		: Task(50, TASK_FOREVER, &scheduler, true)
+		: Task(5, TASK_FOREVER, &scheduler, true)
 		, LedDriver(LedCount)
 	{
 		pinMode(LedPin, OUTPUT);
 		LedDriver.set_output(LedPin);
-		SetAllBlack();
+		SetAllOff();
 	}
 
 public:
+
+
 	virtual bool Callback() final
 	{
+		digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
 		const uint32_t timestamp = millis();
-		
+
+		// Get values and store them in the latest point.
+		CurrentAnimation.Step(timestamp, LastPoint);
+
+		UpdateDitherPalette(LastPoint);
+
 		RGBW value{};
+		// Clear skip LEDs.
 		for (uint8_t i = 0; i < LedSkipCount; i++)
 		{
 			value.r = 0;
@@ -104,11 +130,14 @@ public:
 			LedDriver.set_rgbw(i, value);
 		}
 
-		StepAnimation(timestamp, value);
+		// Set the Dither patterned values for each active LED.
 		for (uint8_t i = LedSkipCount; i < LedCount; i++)
 		{
+			Dither.GetPixelColor(i - LedSkipCount, value);
 			LedDriver.set_rgbw(i, value);
 		}
+
+		// Push the latest framebuffer to the LED strip.
 		LedDriver.sync();
 
 		return true;
@@ -117,27 +146,14 @@ public:
 public:
 	void AnimateTo(const uint32_t animationDuration, const uint8_t whiteIntensity, const uint8_t rgbIntensity)
 	{
-		if (CurrentAnimation.Finished
-			&& CurrentAnimation.End.WhiteIntensity == whiteIntensity
-			&& CurrentAnimation.End.RgbIntensity == rgbIntensity)
-		{
-			// Skip new animation, already there.
-		}
-		else
-		{
-			CurrentAnimation.StartTimestamp = millis();
-			CurrentAnimation.Finished = false;
-			CurrentAnimation.DurationMillis = animationDuration;
+		HallAnimationPoint newPoint{};
+		newPoint.WhiteIntensity = (uint16_t)whiteIntensity * UINT8_MAX;
+		newPoint.RgbIntensity = (uint16_t)rgbIntensity * UINT8_MAX;
 
-			CurrentAnimation.Start.WhiteIntensity = LastPoint.WhiteIntensity;
-			CurrentAnimation.Start.RgbIntensity = LastPoint.RgbIntensity;
-
-			CurrentAnimation.End.WhiteIntensity = whiteIntensity;
-			CurrentAnimation.End.RgbIntensity = rgbIntensity;
-		}
+		CurrentAnimation.AnimateTo(animationDuration, LastPoint, newPoint);
 	}
 
-	void SetAllBlack()
+	void SetAllOff()
 	{
 		RGBW value{};
 		value.r = 0;
@@ -153,26 +169,13 @@ public:
 	}
 
 private:
-	void StepAnimation(const uint32_t timestamp, RGBW& value)
+	void GetRgbw(RGBW& value, const uint8_t hue, const uint8_t whiteIntensity, const uint8_t rgbIntensity)
 	{
-		const uint16_t hueElapsed = timestamp % ((uint32_t)HuePeriod + 1);
-		const uint16_t hueProgress = (((uint32_t)hueElapsed) * UINT16_MAX) / HuePeriod;
-		const uint8_t hue = (((uint32_t)hueProgress) * 191) / UINT16_MAX;
-
-		const uint32_t animationElapsed = timestamp - CurrentAnimation.StartTimestamp;
-
-		if (!CurrentAnimation.Finished && animationElapsed >= CurrentAnimation.DurationMillis)
-		{
-			CurrentAnimation.Finished = true;
-		}
-
-		const uint8_t whiteIntensity = CurrentAnimation.GetWhiteIntensity(animationElapsed);
-		const uint8_t rgbIntensity = CurrentAnimation.GetRgbIntensity(animationElapsed);
-
-		const uint8_t saturation = UINT8_MAX;//TODO: UINT8_MAX-(whiteIntensity / 2)?
+		const uint8_t saturation = UINT8_MAX - (whiteIntensity / 5);
+		const uint8_t limitedHue = (((uint16_t)hue) * 191) / UINT8_MAX;
 
 		ColorConverter::CHSV hsv{};
-		hsv.setHSV(hue, saturation, rgbIntensity);
+		hsv.setHSV(limitedHue, saturation, rgbIntensity);
 
 		ColorConverter::CRGB rgb{};
 		ColorConverter::HsvToRgb(hsv, rgb);
@@ -181,9 +184,58 @@ private:
 		value.b = rgb.b;
 
 		value.w = whiteIntensity;
+	}
 
-		LastPoint.WhiteIntensity = whiteIntensity;
-		LastPoint.RgbIntensity = rgbIntensity;
+	void UpdateDitherPalette(HallAnimationPoint& animationPoint)
+	{
+		uint8_t whiteLow = 0;
+		uint8_t whiteHigh = 0;
+		uint8_t rgbLow = 0;
+		uint8_t rgbHigh = 0;
+		uint8_t hueLow = 0;
+		uint8_t hueHigh = 0;
+
+		const uint8_t whiteScale = Dither::GetDitherScales(animationPoint.WhiteIntensity, whiteLow, whiteHigh);
+		const uint8_t rgbScale = Dither::GetDitherScales(animationPoint.RgbIntensity, rgbLow, rgbHigh);
+		const uint8_t hueScale = Dither::GetDitherScales(animationPoint.HueProgress, hueLow, hueHigh);
+
+		for (uint8_t i = 0; i < DitherModulus; i++)
+		{
+			const uint8_t ditherProgress = ((uint16_t)i * UINT8_MAX) / DitherModulus;
+
+			uint8_t white = 0;
+			uint8_t rgb = 0;
+			uint8_t hue = 0;
+
+			if (whiteScale >= ditherProgress)
+			{
+				white = whiteHigh;
+			}
+			else
+			{
+				white = whiteLow;
+			}
+
+			if (rgbScale >= ditherProgress)
+			{
+				rgb = rgbHigh;
+			}
+			else
+			{
+				rgb = rgbLow;
+			}
+
+			if (hueScale >= ditherProgress)
+			{
+				hue = hueHigh;
+			}
+			else
+			{
+				hue = hueLow;
+			}
+
+			GetRgbw(Dither.Palette[i], hue, white, rgb);
+		}
 	}
 };
 #endif

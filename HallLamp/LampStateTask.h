@@ -39,11 +39,11 @@ public:
 
 		if (digitalRead(SensorPin))
 		{
-			Animator.AnimateTo(RampUpDuration, 140, 60);
+			Animator.AnimateTo(RampUpDuration, 145, 65);
 		}
 		else
 		{
-			Animator.AnimateTo(RampDownDuration, 0, 10);
+			Animator.AnimateTo(RampDownDuration, 0, 14);
 		}
 
 		return true;
