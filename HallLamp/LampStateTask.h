@@ -13,16 +13,6 @@ template<class AnimatorTask,
 class LampStateTask : private Task
 {
 private:
-	enum class AnimationStateEnum
-	{
-		RampUp,
-		KeepUp,
-		RampDown,
-		KeepDown
-	};
-
-	AnimationStateEnum AnimationState = AnimationStateEnum::RampUp;
-
 	AnimatorTask& Animator;
 
 public:
