@@ -1,0 +1,4 @@
+#ifndef HOMELIGHT_LAMPSTACK_H
+#define HOMELIGHT_LAMPSTACK_H
+
+#endif
