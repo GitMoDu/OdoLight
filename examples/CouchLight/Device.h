@@ -30,8 +30,6 @@ namespace Device
 			ColorTemperature>,
 			IntegerRay::Adapters::Inertia::OutputFormat::Rgbw,
 			LedCount>;
-
-		static constexpr int16_t RedBlueBalance = 0;
 	}
 
 	namespace StripBottom
