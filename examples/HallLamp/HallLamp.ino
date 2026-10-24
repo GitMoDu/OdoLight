@@ -6,7 +6,9 @@
 #include "Device.h"
 #include "Model.h"
 #include "LampStripAnimator.h"
-#include "LampStateTask.h"
+#include "RotatingSegmentAnimator.h"
+#include "LayeredRayDrawer.h"
+#include "StateController.h"
 
 // Scheduler instance.
 TS::Scheduler SchedulerBase{};
@@ -23,10 +25,13 @@ IntegerRay::Engine::TemplateRayEngine<Device::Strip::DriverType::color_t,
 		SchedulerBase, StripDriver, Device::Display::TargetPeriodMicros);
 
 // Animator for controlling the LED strip animations.
-LampStripAnimator<HallLamp::Animation::HuePeriodMillis, Device::Strip::LedSkipCount> Animator{};
+LampStripAnimator<Device::Strip::LedSkipCount> Animator{};
+RotatingSegmentAnimator<Device::Strip::LedSkipCount> RotatingAnimator{};
+LayeredRayDrawer LayeredDrawer(Animator, RotatingAnimator);
 
-// Lamp state task for managing the lamp's state based on sensor input.
-LampStateTask<Device::Sensor::Pin> LampManager(SchedulerBase, Animator);
+// State controller for managing the lamp based on sensor input.
+StateControllerTask<Device::Sensor::Pin, decltype(Animator), decltype(RotatingAnimator)> StateController(
+	SchedulerBase, Animator, RotatingAnimator);
 
 void halt();
 
@@ -40,9 +45,8 @@ void setup()
 		halt();
 	}
 
-	RayEngine.Start(&Animator);
-
-	attachInterrupt(digitalPinToInterrupt(Device::Sensor::Pin), onSensorInterrupt, CHANGE);
+	RayEngine.Start(&LayeredDrawer);
+	StateController.Start();
 }
 
 void loop()
@@ -54,9 +58,4 @@ void halt()
 {
 	while (true)
 		;;
-}
-
-void onSensorInterrupt()
-{
-	LampManager.onSensorInterrupt();
 }

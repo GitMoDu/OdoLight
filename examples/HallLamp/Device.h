@@ -34,6 +34,12 @@ namespace Device
 	{
 		static constexpr uint32_t TargetPeriodMicros = 10000;
 	}
+
+	namespace Version
+	{
+		static constexpr uint8_t Major = 2;
+		static constexpr uint8_t Minor = 0;
+	}
 }
 
 #endif
