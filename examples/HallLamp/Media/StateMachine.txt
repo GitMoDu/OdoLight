@@ -1,0 +1,10 @@
+stateDiagram
+  direction TB
+  [*] --> Boot
+  Boot --> Idle: Boot animation complete
+  Idle --> RampUp:presence = 1
+  Active --> RampDown:Delay elapsed
+  RampDown --> Idle:Delay elapsed
+  RampUp --> Active
+  RampDown --> RampUp:presence = 1
+  Active --> Active:presence = 1 ResetDelay
