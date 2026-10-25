@@ -1,0 +1,12 @@
+stateDiagram-v2
+	[*] --> Off
+
+	Off --> ColoredDim: short touch
+	ColoredDim --> ColoredBright: short touch
+	ColoredBright --> WhiteLighting: short touch
+	WhiteLighting --> ColoredDim: short touch
+
+	Off --> Off: long touch
+	ColoredDim --> Off: long touch
+	ColoredBright --> Off: long touch
+	WhiteLighting --> Off: long touch
