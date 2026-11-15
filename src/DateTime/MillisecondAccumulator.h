@@ -1,53 +1,85 @@
 #ifndef _HOMELIGHT_DATE_TIME_MILLISECOND_ACCUMULATOR_h_
 #define _HOMELIGHT_DATE_TIME_MILLISECOND_ACCUMULATOR_h_
 
-#include <IntegerSignal.h>
+#include "Model.h"
 
 namespace HomeLight
 {
 	namespace DateTime
 	{
 		/// <summary>
-		/// Consumes elapsed milliseconds, accumulates leftover milliseconds internally 
-		/// and computes full elapsed seconds.
-		/// Must be updated at least once per millisecond time limit (~49.7 days) to avoid rollover of the internal millisecond counter.
+		/// Accumulates elapsed milliseconds and consumes whole requested time units.
 		/// </summary>
 		class MillisecondAccumulator
 		{
 		private:
-			uint16_t RemainderMillis = 0;
+			static constexpr uint64_t AccumulateMax = UINT64_MAX;
+
+		private:
+			uint64_t AccumulatedMillis = 0;
 
 		public:
 			/// <summary>
-			/// Consumes the specified number of elapsed milliseconds and returns the number of full seconds.
+			/// Adds elapsed milliseconds to the accumulator, saturating at its maximum value.
+			/// Negative values are ignored, and do not affect the accumulated value.
 			/// </summary>
-			/// <param name="elapsedMillis">The number of milliseconds to consume.</param>
-			/// <returns>The number of full seconds represented by the consumed milliseconds + any carried remainder.</returns>
-			uint32_t Consume(const uint32_t elapsedMillis)
+			/// <param name="elapsedMillis">The elapsed milliseconds to accumulate.</param>
+			template<typename elapsed_t>
+			void Accumulate(const elapsed_t elapsedMillis)
 			{
-				uint32_t elapsedSeconds = elapsedMillis / 1000;
-				const uint16_t accumulatedRemainder = static_cast<uint16_t>(
-					RemainderMillis + elapsedMillis % 1000);
-				if (accumulatedRemainder >= 1000)
-				{
-					elapsedSeconds++;
-					RemainderMillis = accumulatedRemainder - 1000;
-				}
-				else
-				{
-					RemainderMillis = accumulatedRemainder;
-				}
-				return elapsedSeconds;
+				static_assert(IntegerSignal::TypeTraits::TypeSign::is_unsigned<elapsed_t>::value
+					|| IntegerSignal::TypeTraits::TypeSign::is_signed<elapsed_t>::value,
+					"Elapsed milliseconds must be an integer type.");
+
+				using UsingUnsignedType = typename IntegerSignal::TypeTraits::TypeSign::IsUnsignedType<elapsed_t>::type;
+
+				AccumulateValue(elapsedMillis, UsingUnsignedType{});
 			}
 
-			uint16_t GetRemainderMillis() const
-			{
-				return RemainderMillis;
-			}
+			uint64_t ConsumeMilliseconds() { return Consume<1>(); }
+			uint64_t ConsumeSeconds() { return Consume<MillisecondsPerSecond>(); }
+			uint64_t ConsumeHours() { return Consume<MillisecondsPerHour>(); }
+			uint64_t ConsumeDays() { return Consume<MillisecondsPerDay>(); }
+			uint64_t GetAccumulatedMillis() const { return AccumulatedMillis; }
 
 			void Reset()
 			{
-				RemainderMillis = 0;
+				AccumulatedMillis = 0;
+			}
+
+		private:
+			template<typename T>
+			void AccumulateValue(const T elapsedMillis, IntegerSignal::TypeTraits::TypeDispatch::TrueType)
+			{
+				using unsigned_t = typename IntegerSignal::TypeTraits::TypeSign::make_unsigned<T>::type;
+				AccumulateUnsigned(static_cast<unsigned_t>(elapsedMillis));
+			}
+
+			template<typename T>
+			void AccumulateValue(const T elapsedMillis, IntegerSignal::TypeTraits::TypeDispatch::FalseType)
+			{
+				if (elapsedMillis > 0)
+				{
+					using unsigned_t = typename IntegerSignal::TypeTraits::TypeSign::make_unsigned<T>::type;
+					AccumulateUnsigned(static_cast<unsigned_t>(elapsedMillis));
+				}
+			}
+
+			template<typename T>
+			void AccumulateUnsigned(const T elapsedMillis)
+			{
+				AccumulatedMillis = elapsedMillis > AccumulateMax - AccumulatedMillis
+					? AccumulateMax
+					: AccumulatedMillis + elapsedMillis;
+			}
+
+			template<uint64_t UnitMillis>
+			uint64_t Consume()
+			{
+				static_assert(UnitMillis > 0, "Consumed time unit must be greater than zero.");
+				const uint64_t units = AccumulatedMillis / UnitMillis;
+				AccumulatedMillis %= UnitMillis;
+				return units;
 			}
 		};
 

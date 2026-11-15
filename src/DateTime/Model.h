@@ -7,6 +7,16 @@ namespace HomeLight
 {
 	namespace DateTime
 	{
+		static constexpr uint16_t MillisecondsPerSecond = 1000;
+		static constexpr uint8_t SecondsPerMinute = 60;
+		static constexpr uint8_t MinutesPerHour = 60;
+		static constexpr uint8_t HoursPerDay = 24;
+
+		static constexpr uint32_t MillisecondsPerHour =
+			static_cast<uint32_t>(MillisecondsPerSecond) * SecondsPerMinute * MinutesPerHour;
+
+		static constexpr uint32_t MillisecondsPerDay = MillisecondsPerHour * HoursPerDay;
+
 		/// <summary>
 		/// TextDate value with year, month, and day.
 		/// Simple data structure for storing date information., provides no validation or operations.
