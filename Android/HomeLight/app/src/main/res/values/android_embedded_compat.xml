@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Resources referenced by legacy View layouts inside :android_embedded -->
+    <dimen name="small_margin">10dp</dimen>
+    <style name="CloudProgressStyle" parent="Widget.AppCompat.ProgressBar" />
+</resources>

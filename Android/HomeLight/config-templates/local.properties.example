@@ -1,0 +1,13 @@
+# Copy relevant entries into Android/HomeLight/local.properties (which is gitignored).
+#
+# Android SDK location (normally generated automatically by Android Studio):
+# sdk.dir=/path/to/Android/Sdk
+#
+# Optional: path to local AndroidEmbedded library project (defaults to C:/Git/AndroidEmbedded/library)
+# android.embedded.dir=/path/to/AndroidEmbedded/library
+#
+# Optional: Microsoft Entra / MSAL Base64 keystore signature hash with leading slash.
+# Generate from your keystore with:
+#   keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore | openssl sha1 -binary | openssl base64
+# Example:
+msal.path=/YOUR_BASE64_SIGNATURE_HASH=

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#0B0E11</color>
+    <color name="surface_card">#131920</color>
+    <color name="surface_elevated">#1E2630</color>
+    <color name="surface_hud">#CC0B0E11</color>
+
+    <color name="text_primary">#E6ECF2</color>
+    <color name="text_secondary">#AAB6C4</color>
+    <color name="text_muted">#748496</color>
+
+    <color name="accent_cyan">#29B6F6</color>
+    <color name="accent_cyan_on">#001E2C</color>
+    <color name="accent_amber">#FFB300</color>
+    <color name="accent_amber_bg">#22FFB300</color>
+    <color name="accent_green">#00E676</color>
+    <color name="accent_green_bg">#2200E676</color>
+    <color name="accent_coral">#FF5252</color>
+    <color name="accent_coral_bg">#22FF5252</color>
+    <color name="accent_purple">#9C7CFF</color>
+    <color name="accent_orange">#FF8A50</color>
+    <color name="bit_inactive">#455A64</color>
+
+    <color name="stroke_subtle">#1FFFFFFF</color>
+    <color name="divider_subtle">#14FFFFFF</color>
+</resources>

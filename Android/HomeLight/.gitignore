@@ -1,0 +1,15 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Private cloud OAuth credentials (not committed to public repo; see config-templates/ and README.md)
+app/src/main/assets/google-services.json
+app/src/main/res/raw/auth_config_single_account.json
