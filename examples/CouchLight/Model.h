@@ -2,6 +2,7 @@
 #define _MODEL_h
 
 #include <IntegerRay.h>
+#include <InertiaModel.h>
 
 namespace CouchLight
 {
@@ -13,6 +14,17 @@ namespace CouchLight
 		WhiteLighting,
 		EnumCount
 	};
+
+	struct OdometryMetrics
+	{
+		Inertia::Components::Odometry::counter_t ButtonPressCount;
+		Inertia::Components::Odometry::duration_seconds_t OffSeconds;
+		Inertia::Components::Odometry::duration_seconds_t ColoredDimSeconds;
+		Inertia::Components::Odometry::duration_seconds_t ColoredBrightSeconds;
+		Inertia::Components::Odometry::duration_seconds_t WhiteLightingSeconds;
+	};
+
+	using OdometryCodec = Inertia::Components::Odometry::Codec::StorageCodec<OdometryMetrics>;
 
 	namespace ButtonUi
 	{
