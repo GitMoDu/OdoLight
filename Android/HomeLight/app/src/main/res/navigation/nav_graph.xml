@@ -39,7 +39,7 @@
         android:id="@+id/opticalReceiverFragment"
         android:name="com.dogecoding.homelight.ui.OpticalReceiverFragment"
         android:label="Optical Scanner"
-        tools:layout="@layout/fragment_optical_receiver">
+        tools:layout="@layout/fragment_optical_scanner">
         <action
             android:id="@+id/action_receiver_to_detail"
             app:destination="@id/lampDetailFragment" />

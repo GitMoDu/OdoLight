@@ -4,7 +4,7 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.dogecoding.homelight.R
 import com.dogecoding.homelight.data.HomeLightRepository
-import com.dogecoding.homelight.databinding.FragmentOpticalReceiverBinding
+import com.dogecoding.homelight.databinding.ViewOpticalCaptureCardBinding
 import com.dogecoding.homelight.protocol.CapturedOdometryDump
 import com.dogecoding.homelight.protocol.DecodedInstallationMetrics
 import com.dogecoding.homelight.protocol.InstallationOdometryCodec
@@ -12,13 +12,12 @@ import com.dogecoding.homelight.protocol.OpticalRecordFormats
 import com.dogecoding.homelight.protocol.formatDurationSeconds
 
 /**
- * Formats decoded [CapturedOdometryDump] summaries and renders the bottom capture summary card
- * in [OpticalReceiverFragment].
+ * Formats decoded [CapturedOdometryDump] summaries and renders the HomeLight lamp capture card.
  */
 internal object OpticalCaptureFormatter {
 
     fun renderCaptureCard(
-        binding: FragmentOpticalReceiverBinding,
+        binding: ViewOpticalCaptureCardBinding,
         dump: CapturedOdometryDump,
         resolved: HomeLightRepository.ResolvedOpticalCapture?,
         isCloudConnected: Boolean,
