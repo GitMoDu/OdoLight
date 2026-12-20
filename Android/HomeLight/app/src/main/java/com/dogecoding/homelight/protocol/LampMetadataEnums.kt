@@ -35,7 +35,9 @@ enum class LampFixtureEnum(val code: Int, val displayName: String) {
     FLOOD_OR_SECURITY_LIGHT(31, "Flood or Security Light"),
     STRING_OR_FESTOON_LIGHT(32, "String or Festoon Light"),
     NEON_OR_ACCENT_LIGHT(33, "Neon or Accent Light"),
-    FAN_LIGHT_KIT(34, "Fan Light Kit");
+    FAN_LIGHT_KIT(34, "Fan Light Kit"),
+    GARDEN_SPIKE_LIGHT(35, "Garden Spike Light"),
+    BULKHEAD_OR_PORCH_LIGHT(36, "Bulkhead or Porch Light");
 
     companion object {
         fun fromCode(code: Int): LampFixtureEnum =
@@ -47,22 +49,23 @@ enum class LampFixtureEnum(val code: Int, val displayName: String) {
 }
 
 enum class LampLayoutEnum(val code: Int, val displayName: String) {
-    SINGLE(0, "Single Strip"),
-    DUAL_PARALLEL(1, "Dual Parallel"),
-    DUAL_CORNER_L(2, "Dual Corner (L)"),
-    DUAL_OPPOSITE(3, "Dual Opposite"),
-    TRIPLE_OR_CLUSTER(4, "Triple / Cluster"),
-    QUAD_OR_GRID(5, "Quad / Grid"),
-    LINEAR_RUN(6, "Linear Run"),
-    PERIMETER_OR_FULL_RADIUS(7, "Perimeter / Radius"),
-    ARRAY(8, "Array");
+    UNKNOWN(0, "Unknown Layout"),
+    SINGLE(1, "Single"),
+    DUAL_PARALLEL(2, "Dual Parallel"),
+    DUAL_CORNER_L(3, "Dual Corner (L)"),
+    DUAL_OPPOSITE(4, "Dual Opposite"),
+    TRIPLE_OR_CLUSTER(5, "Triple / Cluster"),
+    QUAD_OR_GRID(6, "Quad / Grid"),
+    LINEAR_RUN(7, "Linear Run"),
+    PERIMETER_OR_FULL_RADIUS(8, "Perimeter / Radius"),
+    ARRAY(9, "Array");
 
     companion object {
         fun fromCode(code: Int): LampLayoutEnum =
-            entries.firstOrNull { it.code == code } ?: SINGLE
+            entries.firstOrNull { it.code == code } ?: UNKNOWN
 
         fun fromStoredName(raw: String?): LampLayoutEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SINGLE
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNKNOWN
     }
 }
 
@@ -108,11 +111,14 @@ enum class PlaceContextEnum(val code: Int, val displayName: String) {
 
 enum class ColorCapabilityEnum(val code: Int, val displayName: String, val description: String) {
     UNKNOWN(0, "Unknown Color", "Unspecified color capability"),
-    ON_OFF_ONLY(1, "On/Off Only", "Simple switched output, no color or brightness channel"),
+    ON_OFF_ONLY(1, "On/Off Only", "Simple non-dimmable switched output"),
     MONO_COLOR(2, "Mono Color", "Single fixed color"),
     DUAL_COLOR(3, "Dual Color (CCT)", "Two channels / tunable pair (e.g. Warm White + Cool White)"),
     RGB(4, "RGB", "Red, green, blue channels"),
-    RGBW(5, "RGBW", "RGB + dedicated white channel");
+    RGBW(5, "RGBW", "RGB + dedicated white channel"),
+    RGBCW(6, "RGB + Tunable White", "RGB plus dual warm and cool white channels"),
+    ADDRESSABLE_PIXEL(7, "Addressable Pixel", "Individually addressable pixel strip or matrix"),
+    DIMMABLE_MONO(8, "Dimmable Mono Color", "Single fixed color with dimming/brightness control");
 
     companion object {
         fun fromCode(code: Int): ColorCapabilityEnum =
@@ -151,30 +157,16 @@ enum class ControlModeEnum(val code: Int, val displayName: String, val descripti
     }
 }
 
-enum class PhysicalUiEnum(val code: Int, val displayName: String) {
-    NONE(0, "None"),
-    SINGLE_BUTTON(1, "Single Button"),
-    MULTI_BUTTON_OR_PADDLE(2, "Multi-Button / Paddle"),
-    ROTARY_OR_DIMMER(3, "Rotary / Dimmer"),
-    TOUCH_OR_CAPACITIVE(4, "Touch / Capacitive"),
-    BUTTON_AND_DIMMER(5, "Button & Dimmer");
-
-    companion object {
-        fun fromCode(code: Int): PhysicalUiEnum =
-            entries.firstOrNull { it.code == code } ?: NONE
-
-        fun fromStoredName(raw: String?): PhysicalUiEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NONE
-    }
-}
-
 enum class AutoSensorEnum(val code: Int, val displayName: String) {
     NONE(0, "None"),
     PIR(1, "PIR Motion"),
-    RADAR_PRESENCE(2, "Radar Presence"),
+    RADAR_PRESENCE(2, "mmWave Radar Presence"),
     CUSTOM_GPIO(3, "Custom GPIO"),
     PIR_AND_RADAR(4, "PIR & Radar"),
-    MULTI_SENSOR(5, "Multi-Sensor");
+    MULTI_SENSOR(5, "Multi-Sensor"),
+    AMBIENT_LIGHT(6, "Ambient Light (LDR / Photocell)"),
+    TIME_OF_FLIGHT(7, "Time-of-Flight (ToF Distance)"),
+    ULTRASONIC(8, "Ultrasonic Motion");
 
     companion object {
         fun fromCode(code: Int): AutoSensorEnum =

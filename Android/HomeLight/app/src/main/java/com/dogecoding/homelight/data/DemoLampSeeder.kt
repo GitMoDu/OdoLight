@@ -6,7 +6,10 @@ import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import com.dogecoding.homelight.data.db.LampEntity
 import com.dogecoding.homelight.data.db.OdometryCaptureEntity
+import com.dogecoding.homelight.protocol.AutoSensorEnum
 import com.dogecoding.homelight.protocol.CapturedInstallationReport
+import com.dogecoding.homelight.protocol.ColorCapabilityEnum
+import com.dogecoding.homelight.protocol.ControlModeEnum
 import com.dogecoding.homelight.protocol.DecodedInstallationMetrics
 import com.dogecoding.homelight.protocol.HomeLightCfsReportEncoder
 import com.dogecoding.homelight.protocol.InstallationReportCodec
@@ -14,6 +17,7 @@ import com.dogecoding.homelight.protocol.LampFixtureEnum
 import com.dogecoding.homelight.protocol.LampLayoutEnum
 import com.dogecoding.homelight.protocol.LampType
 import com.dogecoding.homelight.protocol.PlaceContextEnum
+import com.dogecoding.homelight.protocol.PowerLifecycleEnum
 import java.util.Base64
 
 /**
@@ -96,9 +100,13 @@ object DemoLampSeeder {
             bootCounter = bootCounter,
             upTimeSeconds = upTimeSeconds,
             startDate = TextDate(2026, 10, 31),
-            fixture = LampFixtureEnum.LED_STRIP_OR_TAPE,
-            layout = LampLayoutEnum.SINGLE,
-            placeContext = PlaceContextEnum.LIVING_ROOM,
+            fixture = LampFixtureEnum.COVE_LIGHT,
+            layout = LampLayoutEnum.DUAL_CORNER_L,
+            placeContext = PlaceContextEnum.LOUNGE_OR_MEDIA_ROOM,
+            colorCapability = ColorCapabilityEnum.RGBW,
+            powerLifecycle = PowerLifecycleEnum.ALWAYS_POWERED,
+            controlMode = ControlModeEnum.MANUAL_AND_AUTOMATIC,
+            autoSensor = AutoSensorEnum.RADAR_PRESENCE,
             activeSeconds = activeSeconds,
             presenceCount = presenceCount,
         )

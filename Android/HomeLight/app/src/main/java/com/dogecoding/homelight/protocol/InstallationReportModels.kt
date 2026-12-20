@@ -9,20 +9,27 @@ import com.dogecoding.android_embedded.inertia.components.storage.versioned_reco
  * Self-contained installation report metadata extracted from a HomeLight optical packet or CFS document.
  */
 data class HomeLightOpticalMetadata(
+    val documentId: Long = DEFAULT_DOCUMENT_ID,
+    val schemaVersion: Int = DEFAULT_SCHEMA_VERSION,
     val installationId: Long?,
     val installationName: String?,
-    val recordFormat: Int = 0,
+    val recordFormat: Int = OpticalRecordFormats.CFS_DOCUMENT_V1,
     val fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
     val layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
     val placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
     val colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
     val powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
     val controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
-    val physicalUi: PhysicalUiEnum = PhysicalUiEnum.NONE,
     val autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
 ) {
     val installationIdHex: String
         get() = "0x%08X".format((installationId ?: 0L) and 0xFFFF_FFFFL)
+
+    companion object {
+        /** CRC32 hash of "HomeLight" = 54293084L (0x033C719C) */
+        const val DEFAULT_DOCUMENT_ID: Long = 54293084L
+        const val DEFAULT_SCHEMA_VERSION: Int = 1
+    }
 }
 
 /**

@@ -65,10 +65,6 @@ namespace HallLamp
 
 		struct OpticalReport
 		{
-			using CfsEncoder = Inertia::Components::CompactFieldStream::Encoder;
-			using CfsConcept = Inertia::Components::CompactFieldStream::CfsConcept;
-			using CfsNumeric = Inertia::Components::CompactFieldStream::CfsNumeric;
-
 			static constexpr uint16_t MaxPayloadBytes = 128;
 			using Drawer = OpticalRayDrawer<Device::Optical::BlobLeds, MaxPayloadBytes,
 				Device::Optical::GapLeds, Device::Optical::LaneCount>;
@@ -79,38 +75,32 @@ namespace HallLamp
 			static Inertia::Components::OpticalOutput::ErrorEnum Start(Drawer& drawer, const Record& record)
 			{
 				uint8_t payload[MaxPayloadBytes];
-				CfsEncoder encoder(payload, MaxPayloadBytes);
 
-				encoder.WriteVersion(1);
+				HomeLight::InstallationReport::Metadata meta{};
+				meta.InstallationId = Device::Optical::InstallationId;
+				meta.InstallationName = Device::Optical::Name;
+				meta.Fixture = HomeLight::LampFixtureEnum::LedStripOrTape;
+				meta.Layout = HomeLight::LampLayoutEnum::Single;
+				meta.PlaceContext = HomeLight::PlaceContextEnum::HallwayOrCorridor;
+				meta.ColorCapability = HomeLight::ColorCapabilityEnum::Rgbw;
+				meta.PowerLifecycle = HomeLight::PowerLifecycleEnum::AlwaysPowered;
+				meta.ControlMode = HomeLight::ControlModeEnum::ManualAndAutomatic;
+				meta.AutoSensor = HomeLight::AutoSensorEnum::Pir;
 
-				// Installation identity structure
-				encoder.BeginStructure(CfsConcept::Installation);
-				encoder.WriteUnsigned(CfsNumeric::Flags, Device::Optical::InstallationId);
-				encoder.WriteText(Device::Optical::Name);
-				encoder.EndStructure();
+				HomeLight::InstallationReport::Odometry odo{};
+				odo.BootCounter = record.Base.BootCounter;
+				odo.UpTimeSeconds = record.Base.UpTimeSeconds;
+				odo.StartYear = Device::Storage::OdometryStartDate.Year;
+				odo.StartMonth = Device::Storage::OdometryStartDate.Month;
+				odo.StartDay = Device::Storage::OdometryStartDate.Day;
 
-				// Odometry base structure
-				encoder.BeginStructure(CfsConcept::Odometer);
-				encoder.BeginStructure(CfsConcept::Boot);
-				encoder.WriteUnsigned(CfsNumeric::Counter, record.Base.BootCounter);
-				encoder.EndStructure();
-				encoder.WriteUnsigned(CfsNumeric::DurationSeconds, record.Base.UpTimeSeconds);
-				if (Device::Storage::OdometryStartDate.Year > 0)
+				size_t reportSize = 0;
+				if (!HomeLight::InstallationReport::BuildReport(payload, MaxPayloadBytes, reportSize, meta, odo))
 				{
-					const uint64_t ymd[3] = { Device::Storage::OdometryStartDate.Year, Device::Storage::OdometryStartDate.Month, Device::Storage::OdometryStartDate.Day };
-					encoder.WriteUnsignedLayout(CfsNumeric::DateYMD, ymd, 3);
+					return Inertia::Components::OpticalOutput::ErrorEnum::InvalidState;
 				}
 
-				// Installation metrics
-				encoder.BeginStructure(CfsConcept::Light);
-				encoder.WriteUnsigned(CfsNumeric::DurationSeconds, record.Installation.ActiveSeconds);
-				encoder.WriteUnsigned(CfsNumeric::Counter, record.Installation.PresenceDetectionCount);
-				encoder.EndStructure();
-
-				encoder.EndStructure();
-				encoder.Finish();
-
-				return drawer.Start(payload, static_cast<uint16_t>(encoder.GetEncodedSize()));
+				return drawer.Start(payload, static_cast<uint16_t>(reportSize));
 			}
 		};
 	}

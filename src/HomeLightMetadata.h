@@ -41,20 +41,23 @@ namespace HomeLight
 		FloodOrSecurityLight,
 		StringOrFestoonLight,
 		NeonOrAccentLight,
-		FanLightKit
+		FanLightKit,
+		GardenSpikeLight = 35,
+		BulkheadOrPorchLight = 36
 	};
 
 	enum class LampLayoutEnum : uint8_t
 	{
-		Single = 0,
-		DualParallel,
-		DualCornerL,
-		DualOpposite,
-		TripleOrCluster,
-		QuadOrGrid,
-		LinearRun,
-		PerimeterOrFullRadius,
-		Array
+		Unknown = 0,
+		Single = 1,
+		DualParallel = 2,
+		DualCornerL = 3,
+		DualOpposite = 4,
+		TripleOrCluster = 5,
+		QuadOrGrid = 6,
+		LinearRun = 7,
+		PerimeterOrFullRadius = 8,
+		Array = 9
 	};
 
 	enum class PlaceContextEnum : uint8_t
@@ -93,45 +96,41 @@ namespace HomeLight
 	enum class ColorCapabilityEnum : uint8_t
 	{
 		Unknown = 0,
-		OnOffOnly,       // Simple switched output, no color or brightness channel
-		MonoColor,       // Single fixed color (may still support dimming if PWM/driver allows)
-		DualColor,       // Two channels / tunable pair (e.g., warm white + cool white / CCT)
-		Rgb,             // Red, green, blue channels
-		Rgbw             // RGB + dedicated white channel
+		OnOffOnly = 1,
+		MonoColor = 2,
+		DualColor = 3,
+		Rgb = 4,
+		Rgbw = 5,
+		Rgbcw = 6,
+		AddressablePixel = 7,
+		DimmableMono = 8
 	};
 
 	enum class PowerLifecycleEnum : uint8_t
 	{
 		Unknown = 0,
-		AlwaysPowered,       // Standby / always-on rail ready for commands/events
-		HardPoweredOnDemand  // Switched / gated rail energized only when active/needed
+		AlwaysPowered = 1,
+		HardPoweredOnDemand = 2
 	};
 
 	enum class ControlModeEnum : uint8_t
 	{
 		ManualOnly = 0,
-		AutomaticOnly,
-		ManualAndAutomatic   // Auto triggers with manual override/fallback
-	};
-
-	enum class PhysicalUiEnum : uint8_t
-	{
-		None = 0,
-		SingleButton,
-		MultiButtonOrPaddle,
-		RotaryOrDimmer,
-		TouchOrCapacitive,
-		ButtonAndDimmer
+		AutomaticOnly = 1,
+		ManualAndAutomatic = 2
 	};
 
 	enum class AutoSensorEnum : uint8_t
 	{
 		None = 0,
-		Pir,
-		RadarPresence,
-		CustomGpio,
-		PirAndRadar,
-		MultiSensor
+		Pir = 1,
+		RadarPresence = 2,
+		CustomGpio = 3,
+		PirAndRadar = 4,
+		MultiSensor = 5,
+		AmbientLight = 6,
+		TimeOfFlight = 7,
+		Ultrasonic = 8
 	};
 }
 

@@ -209,6 +209,76 @@ object InstallationReportCodec {
 typealias InstallationOdometryCodec = InstallationReportCodec
 
 /**
+ * HomeLight Consumer Scalar Extension Codes (band 192..255) for CFS Installation Reports.
+ */
+object HomeLightCfsNumeric {
+    const val LAMP_FIXTURE = 192
+    const val LAMP_LAYOUT = 193
+    const val PLACE_CONTEXT = 194
+    const val COLOR_CAPABILITY = 195
+    const val POWER_LIFECYCLE = 196
+    const val CONTROL_MODE = 197
+    const val AUTO_SENSOR = 198
+}
+
+/**
+ * Bitwise packing & unpacking helper for 32-bit hardware metadata flags.
+ *
+ * Bit Allocations:
+ * - Bits  0..5  (6 bits): LampFixtureEnum     (max 64 values)
+ * - Bits  6..9  (4 bits): LampLayoutEnum      (max 16 values)
+ * - Bits 10..15 (6 bits): PlaceContextEnum    (max 64 values)
+ * - Bits 16..19 (4 bits): ColorCapabilityEnum (max 16 values)
+ * - Bits 20..22 (3 bits): PowerLifecycleEnum  (max 8 values)
+ * - Bits 23..25 (3 bits): ControlModeEnum     (max 8 values)
+ * - Bits 26..29 (4 bits): AutoSensorEnum      (max 16 values)
+ * - Bits 30..31 (2 bits): Reserved
+ */
+object HardwareMetadataBitfield {
+
+    fun pack(
+        fixture: LampFixtureEnum,
+        layout: LampLayoutEnum,
+        placeContext: PlaceContextEnum,
+        colorCapability: ColorCapabilityEnum,
+        powerLifecycle: PowerLifecycleEnum,
+        controlMode: ControlModeEnum,
+        autoSensor: AutoSensorEnum,
+    ): Long {
+        var packed = 0L
+        packed = packed or ((fixture.code.toLong() and 0x3FL) shl 0)
+        packed = packed or ((layout.code.toLong() and 0x0FL) shl 6)
+        packed = packed or ((placeContext.code.toLong() and 0x3FL) shl 10)
+        packed = packed or ((colorCapability.code.toLong() and 0x0FL) shl 16)
+        packed = packed or ((powerLifecycle.code.toLong() and 0x07L) shl 20)
+        packed = packed or ((controlMode.code.toLong() and 0x07L) shl 23)
+        packed = packed or ((autoSensor.code.toLong() and 0x0FL) shl 26)
+        return packed
+    }
+
+    fun unpackFixture(packed: Long): LampFixtureEnum =
+        LampFixtureEnum.fromCode(((packed shr 0) and 0x3FL).toInt())
+
+    fun unpackLayout(packed: Long): LampLayoutEnum =
+        LampLayoutEnum.fromCode(((packed shr 6) and 0x0FL).toInt())
+
+    fun unpackPlaceContext(packed: Long): PlaceContextEnum =
+        PlaceContextEnum.fromCode(((packed shr 10) and 0x3FL).toInt())
+
+    fun unpackColorCapability(packed: Long): ColorCapabilityEnum =
+        ColorCapabilityEnum.fromCode(((packed shr 16) and 0x0FL).toInt())
+
+    fun unpackPowerLifecycle(packed: Long): PowerLifecycleEnum =
+        PowerLifecycleEnum.fromCode(((packed shr 20) and 0x07L).toInt())
+
+    fun unpackControlMode(packed: Long): ControlModeEnum =
+        ControlModeEnum.fromCode(((packed shr 23) and 0x07L).toInt())
+
+    fun unpackAutoSensor(packed: Long): AutoSensorEnum =
+        AutoSensorEnum.fromCode(((packed shr 26) and 0x0FL).toInt())
+}
+
+/**
  * Tools for building auto-descriptive CompactFieldStream (CFS) installation reports for HomeLight lamps.
  */
 object HomeLightCfsReportEncoder {
@@ -260,6 +330,8 @@ object HomeLightCfsReportEncoder {
 
     @OptIn(ExperimentalUnsignedTypes::class)
     fun encodeCfsReport(
+        documentId: Long = HomeLightOpticalMetadata.DEFAULT_DOCUMENT_ID,
+        schemaVersion: Int = HomeLightOpticalMetadata.DEFAULT_SCHEMA_VERSION,
         installationId: Long?,
         installationName: String?,
         bootCounter: ULong,
@@ -271,7 +343,6 @@ object HomeLightCfsReportEncoder {
         colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
         powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
         controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
-        physicalUi: PhysicalUiEnum = PhysicalUiEnum.NONE,
         autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
         activeSeconds: ULong? = null,
         presenceCount: ULong? = null,
@@ -279,54 +350,37 @@ object HomeLightCfsReportEncoder {
         val encoder = CompactFieldStreamEncoder()
         encoder.writeVersion(1uL)
 
-        // Device / Installation identity metadata structure
-        if (installationId != null || !installationName.isNullOrBlank()) {
+        // Document Signature Structure
+        if (documentId != 0L) {
+            encoder.beginStructure(CfsConcept.ID)
+            encoder.writeUnsigned(CfsNumeric.CODE, documentId.toULong())
+            if (schemaVersion > 0) {
+                encoder.writeUnsigned(CfsNumeric.VERSION, schemaVersion.toULong())
+            }
+            encoder.endStructure()
+        }
+
+        // Device / Installation identity and bitpacked hardware metadata structure
+        if (installationId != null || !installationName.isNullOrBlank() || fixture != LampFixtureEnum.UNKNOWN) {
             encoder.beginStructure(CfsConcept.INSTALLATION)
             installationId?.let { id ->
-                encoder.writeUnsigned(CfsNumeric.FLAGS, id.toULong())
+                encoder.writeUnsigned(CfsNumeric.CODE, id.toULong())
             }
             if (!installationName.isNullOrBlank()) {
                 encoder.writeText(installationName)
             }
-            encoder.endStructure()
-        }
-
-        // Hardware self-description structure
-        if (fixture != LampFixtureEnum.UNKNOWN || layout != LampLayoutEnum.SINGLE || placeContext != PlaceContextEnum.UNSPECIFIED) {
-            encoder.beginStructure(CfsConcept.HARDWARE)
-            encoder.writeUnsigned(CfsNumeric.INDEX, fixture.code.toULong())
-            encoder.writeUnsigned(CfsNumeric.FLAGS, layout.code.toULong())
-            encoder.writeUnsigned(CfsNumeric.CODE, placeContext.code.toULong())
-            encoder.endStructure()
-        }
-
-        if (colorCapability != ColorCapabilityEnum.UNKNOWN) {
-            encoder.beginStructure(CfsConcept.COLOR)
-            encoder.writeUnsigned(CfsNumeric.CODE, colorCapability.code.toULong())
-            encoder.endStructure()
-        }
-
-        if (powerLifecycle != PowerLifecycleEnum.UNKNOWN) {
-            encoder.beginStructure(CfsConcept.POWER)
-            encoder.writeUnsigned(CfsNumeric.STATUS, powerLifecycle.code.toULong())
-            encoder.endStructure()
-        }
-
-        if (controlMode != ControlModeEnum.MANUAL_ONLY) {
-            encoder.beginStructure(CfsConcept.MODE)
-            encoder.writeUnsigned(CfsNumeric.INDEX, controlMode.code.toULong())
-            encoder.endStructure()
-        }
-
-        if (physicalUi != PhysicalUiEnum.NONE) {
-            encoder.beginStructure(CfsConcept.BUTTON)
-            encoder.writeUnsigned(CfsNumeric.CODE, physicalUi.code.toULong())
-            encoder.endStructure()
-        }
-
-        if (autoSensor != AutoSensorEnum.NONE) {
-            encoder.beginStructure(CfsConcept.SENSOR)
-            encoder.writeUnsigned(CfsNumeric.CODE, autoSensor.code.toULong())
+            val packedMeta = HardwareMetadataBitfield.pack(
+                fixture = fixture,
+                layout = layout,
+                placeContext = placeContext,
+                colorCapability = colorCapability,
+                powerLifecycle = powerLifecycle,
+                controlMode = controlMode,
+                autoSensor = autoSensor,
+            )
+            if (packedMeta != 0L) {
+                encoder.writeUnsigned(CfsNumeric.FLAGS, packedMeta.toULong())
+            }
             encoder.endStructure()
         }
 
@@ -360,6 +414,9 @@ object HomeLightCfsReportEncoder {
 /** Migration typealias for smooth transition */
 typealias HomeLightCfsOdometryEncoder = HomeLightCfsReportEncoder
 
+private fun CompactFieldStreamDocument.CfsNode.Structure.findNumericByCode(code: Int): CompactFieldStreamDocument.CfsNode.Numeric? =
+    children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>().firstOrNull { it.code == code }
+
 /**
  * Decoder tools for parsing and extracting base metadata & fields from CFS installation reports.
  */
@@ -376,45 +433,71 @@ object HomeLightCfsReportDecoder {
     }
 
     fun extractMetadata(doc: CompactFieldStreamDocument): HomeLightOpticalMetadata? {
+        val idStruct = doc.findFirstStructure(CfsConcept.ID)
         val instStruct = doc.findFirstStructure(CfsConcept.INSTALLATION)
             ?: doc.findFirstStructure(CfsConcept.DEVICE)
-            ?: doc.findFirstStructure(CfsConcept.ID)
+            ?: idStruct
 
         val hwStruct = doc.findFirstStructure(CfsConcept.HARDWARE)
             ?: doc.findFirstStructure(CfsConcept.CONFIG)
             ?: instStruct
 
-        val idVal = instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()
+        val docIdVal = idStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toLong()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toLong()
+            ?: HomeLightOpticalMetadata.DEFAULT_DOCUMENT_ID
+
+        val schemaVer = idStruct?.findFirstNumeric(CfsNumeric.VERSION)?.asUnsigned()?.toInt()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.VERSION)?.asUnsigned()?.toInt()
+            ?: HomeLightOpticalMetadata.DEFAULT_SCHEMA_VERSION
+
+        val idVal = instStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.UNSIGNED)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>()
-                .firstOrNull { it.code == CfsNumeric.FLAGS.code || it.code == CfsNumeric.UNSIGNED.code }?.asUnsigned()
+                .firstOrNull { it.code == CfsNumeric.CODE.code || it.code == CfsNumeric.FLAGS.code }?.asUnsigned()
 
         val nameVal = instStruct?.findFirstText()?.text
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Text>().firstOrNull()?.text
 
-        val fixtureVal = LampFixtureEnum.fromCode(
-            hwStruct?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt() ?: 0
+        val chanStruct = doc.findFirstStructure(CfsConcept.CHANNEL)
+        val zoneStruct = doc.findFirstStructure(CfsConcept.ZONE)
+
+        val packedFlags = instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toLong()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toLong()
+            ?: 0L
+
+        val fixtureVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackFixture(packedFlags) else LampFixtureEnum.fromCode(
+            hwStruct?.findNumericByCode(HomeLightCfsNumeric.LAMP_FIXTURE)?.asUnsigned()?.toInt()
+                ?: hwStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
+                ?: 0
         )
-        val layoutVal = LampLayoutEnum.fromCode(
-            hwStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toInt() ?: 0
+        val layoutVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackLayout(packedFlags) else LampLayoutEnum.fromCode(
+            chanStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
+                ?: hwStruct?.findNumericByCode(HomeLightCfsNumeric.LAMP_LAYOUT)?.asUnsigned()?.toInt()
+                ?: hwStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toInt()
+                ?: 0
         )
-        val placeVal = PlaceContextEnum.fromCode(
-            hwStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
+        val placeVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackPlaceContext(packedFlags) else PlaceContextEnum.fromCode(
+            zoneStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
+                ?: hwStruct?.findNumericByCode(HomeLightCfsNumeric.PLACE_CONTEXT)?.asUnsigned()?.toInt()
+                ?: hwStruct?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt()
+                ?: 0
         )
-        val colorVal = ColorCapabilityEnum.fromCode(
+        val colorVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackColorCapability(packedFlags) else ColorCapabilityEnum.fromCode(
             doc.findFirstStructure(CfsConcept.COLOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
         )
-        val powerVal = PowerLifecycleEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toInt() ?: 0
+        val powerVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackPowerLifecycle(packedFlags) else PowerLifecycleEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
+                ?: doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toInt()
+                ?: 0
         )
-        val controlVal = ControlModeEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt() ?: 0
+        val controlVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackControlMode(packedFlags) else ControlModeEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
+                ?: doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt()
+                ?: 0
         )
-        val uiVal = PhysicalUiEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.BUTTON)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
-        )
-        val sensorVal = AutoSensorEnum.fromCode(
+        val sensorVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackAutoSensor(packedFlags) else AutoSensorEnum.fromCode(
             doc.findFirstStructure(CfsConcept.SENSOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
         )
 
@@ -423,6 +506,8 @@ object HomeLightCfsReportDecoder {
         }
 
         return HomeLightOpticalMetadata(
+            documentId = docIdVal,
+            schemaVersion = schemaVer,
             installationId = idVal?.toLong(),
             installationName = nameVal,
             recordFormat = OpticalRecordFormats.CFS_DOCUMENT_V1,
@@ -432,7 +517,6 @@ object HomeLightCfsReportDecoder {
             colorCapability = colorVal,
             powerLifecycle = powerVal,
             controlMode = controlVal,
-            physicalUi = uiVal,
             autoSensor = sensorVal,
         )
     }
