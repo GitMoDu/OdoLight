@@ -35,7 +35,7 @@ data class OdometryCaptureEntity(
     val recordChecksumValid: Boolean,
     val isDemo: Boolean = false,
     val syncedToCloud: Boolean = false,
-    /** Metadata from `HomeLight::OpticalOutput` v1 packet. */
+    /** Metadata from the HomeLight optical report payload. */
     val opticalInstallationId: Long? = null,
     val opticalInstallationName: String? = null,
     val recordFormat: Int = 0,

@@ -3,16 +3,15 @@ package com.dogecoding.homelight.data.db
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.dogecoding.homelight.protocol.LampType
-import com.dogecoding.android_embedded.inertia.components.optical_output.vision.BlobLayoutPreset
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 
 @Entity(tableName = "lamps")
 data class LampEntity(
     @PrimaryKey
     val id: String,
     /**
-     * Optional unsigned 32-bit `HomeLight::OpticalOutput::Snapshot::InstallationId`
-     * broadcast by the lamp firmware. Used by the universal optical scanner to match
-     * incoming packets to the right lamp automatically.
+     * Optional unsigned 32-bit installation ID from the HomeLight optical report.
+     * Used by the optical scanner to match incoming packets to the right lamp automatically.
      */
     val installationId: Long? = null,
     val name: String,

@@ -1,6 +1,11 @@
 stateDiagram
   direction TB
-  [*] --> Boot
+  [*] --> WaitingForOdometry
+  WaitingForOdometry --> SendingOdometry: Record ready or error report (benchmark off)
+  WaitingForOdometry --> Boot: Benchmark mode or optical start error
+  SendingOdometry --> WaitingForBlackFrame: Burst complete or error
+  WaitingForBlackFrame --> SendingOdometry: Black pushed and bursts remain
+  WaitingForBlackFrame --> Boot: Black pushed and done or error
   Boot --> Idle: Boot animation complete
   Idle --> RampUp:presence = 1
   Active --> RampDown:Delay elapsed

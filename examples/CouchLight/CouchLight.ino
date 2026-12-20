@@ -14,9 +14,9 @@
 #include <TScheduler.hpp>
 
 
+#include <InertiaModel.h>
 #include <IntegerRay.h>
 #include <InertiaDrivers.h>
-#include <IntegerRayInertia.h>
 
 #include "Device.h"
 #include "Model.h"

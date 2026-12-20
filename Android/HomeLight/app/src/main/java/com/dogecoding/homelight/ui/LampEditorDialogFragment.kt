@@ -17,7 +17,7 @@ import com.dogecoding.homelight.R
 import com.dogecoding.homelight.data.db.LampEntity
 import com.dogecoding.homelight.databinding.DialogLampEditorBinding
 import com.dogecoding.homelight.protocol.LampType
-import com.dogecoding.android_embedded.inertia.components.optical_output.vision.BlobLayoutPreset
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import java.util.UUID

@@ -72,16 +72,12 @@ class LampsAdapter(
 
             val latest = summary.latestCapture
             if (latest != null) {
-                binding.tvLampMetrics.text = when {
-                    latest.errorCode != 0 && latest.upTimeSeconds == 0L && latest.bootCounter == 0L ->
-                        "Error #${latest.errorCode}" + (latest.errorLog?.let { ": $it" }.orEmpty())
-                    else ->
-                        "Up ${formatDurationSeconds(latest.upTimeSeconds.toULong())} • ${latest.bootCounter} boots"
-                }
+                binding.tvLampMetrics.text =
+                    "Up ${formatDurationSeconds(latest.upTimeSeconds.toULong())} • ${latest.bootCounter} boots"
                 binding.tvLampMetrics.setTextColor(
                     ContextCompat.getColor(
                         binding.root.context,
-                        if (latest.errorCode != 0) R.color.accent_coral else R.color.accent_green,
+                        R.color.accent_green,
                     ),
                 )
             } else {

@@ -1,7 +1,7 @@
 package com.dogecoding.homelight.ui
 
 import androidx.lifecycle.ViewModel
-import com.dogecoding.android_embedded.inertia.components.optical_output.protocol.CapturedOpticalPacket
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.homelight.data.HomeLightRepository
 import com.dogecoding.homelight.protocol.CapturedOdometryDump
 import kotlinx.coroutines.flow.MutableStateFlow

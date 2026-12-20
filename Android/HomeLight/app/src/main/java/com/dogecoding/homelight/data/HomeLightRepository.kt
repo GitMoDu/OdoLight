@@ -10,7 +10,7 @@ import com.dogecoding.homelight.protocol.DecodedInstallationMetrics
 import com.dogecoding.homelight.protocol.InstallationOdometryCodec
 import com.dogecoding.homelight.protocol.LampType
 import com.dogecoding.homelight.protocol.OpticalRecordFormats
-import com.dogecoding.android_embedded.inertia.components.optical_output.vision.BlobLayoutPreset
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -379,8 +379,6 @@ class HomeLightRepository(
             opticalInstallationId = meta?.installationId,
             opticalInstallationName = meta?.installationName?.takeIf { it.isNotBlank() },
             recordFormat = meta?.recordFormat ?: 0,
-            errorCode = meta?.errorCode ?: 0,
-            errorLog = meta?.errorLog?.takeIf { it.isNotBlank() },
         )
         dao.upsertCapture(entity)
         notifyLocalMutation()

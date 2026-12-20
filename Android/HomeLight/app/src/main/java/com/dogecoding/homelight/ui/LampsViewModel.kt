@@ -10,7 +10,7 @@ import com.dogecoding.homelight.data.LampIconStorage
 import com.dogecoding.homelight.data.LampSummary
 import com.dogecoding.homelight.protocol.CapturedOdometryDump
 import com.dogecoding.homelight.protocol.LampType
-import com.dogecoding.android_embedded.inertia.components.optical_output.vision.BlobLayoutPreset
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow

@@ -201,15 +201,6 @@ class LampDetailFragment : Fragment() {
             val hasParsedBase = latest.recordVersion > 0 || !latest.startDateIso.isNullOrBlank() ||
                 latest.upTimeSeconds > 0L || latest.bootCounter > 0L
             binding.tvLatestBaseSummary.text = buildString {
-                if (latest.errorCode != 0) {
-                    append("Lamp Error #${latest.errorCode}")
-                    if (!latest.errorLog.isNullOrBlank()) {
-                        append(": ${latest.errorLog}")
-                    }
-                    if (hasParsedBase || payloadBytes.isNotEmpty()) {
-                        append("\n")
-                    }
-                }
                 when {
                     hasParsedBase -> {
                         append("Uptime: ${formatDurationSeconds(latest.upTimeSeconds.toULong())}")
@@ -221,7 +212,7 @@ class LampDetailFragment : Fragment() {
                     payloadBytes.isNotEmpty() -> {
                         append("Opaque record (Format ${OpticalRecordFormats.formatHex(latest.recordFormat)}): ${payloadBytes.size} bytes")
                     }
-                    latest.errorCode == 0 -> {
+                    else -> {
                         append("Valid envelope (no odometry record attached)")
                     }
                 }
@@ -247,6 +238,12 @@ class LampDetailFragment : Fragment() {
         binding.layoutCouchModeBar.visibility = View.GONE
 
         when (decoded) {
+            is DecodedInstallationMetrics.CfsDocumentMetrics -> {
+                showInstallSection(true)
+                binding.tvInstallMetricsTitle.text = "CFS ODOMETRY DOCUMENT (v${decoded.document.version})"
+                binding.tvInstallMetricsBody.text = decoded.document.formatPretty()
+            }
+
             is DecodedInstallationMetrics.HallLampMetrics -> {
                 showInstallSection(true)
                 binding.tvInstallMetricsTitle.text = "HALL LAMP METRICS"

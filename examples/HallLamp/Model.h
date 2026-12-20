@@ -7,11 +7,15 @@ namespace HallLamp
 {
 	enum class LampStateEnum
 	{
+		WaitingForOdometry,
+		SendingOdometry,
+		WaitingForBlackFrame,
 		Boot,
 		Idle,
 		RampUp,
 		Active,
-		RampDown
+		RampDown,
+		EnumCount
 	};
 
 	namespace Sensor
@@ -24,10 +28,10 @@ namespace HallLamp
 	{
 		static constexpr uint32_t BootDurationMillis = 6000;
 
-		static constexpr uint32_t RampUpDurationMillis = 1500;
+		static constexpr uint32_t RampUpDurationMillis = 2500;
 		static constexpr uint32_t RampDownDurationMillis = 30000;
 		static constexpr uint32_t RotatingSegmentPeriodMillis = 6000;
-		static constexpr uint8_t RotatingSegmentCycleCount = 5;
+		static constexpr uint8_t RotatingSegmentCycleCount = 1; // One full wave per repeated buffer tile.
 
 		static constexpr IntegerRay::color_t IdleColor = IntegerSignal::RgbFraction16::Color8(15, 0, 0);
 		static constexpr IntegerRay::color_t ActiveColor = IntegerSignal::RgbFraction16::Color8(255, 125, 80);

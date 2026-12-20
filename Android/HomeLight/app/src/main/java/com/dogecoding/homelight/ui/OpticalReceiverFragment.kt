@@ -17,9 +17,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
-import com.dogecoding.android_embedded.inertia.components.optical_output.protocol.CapturedOpticalPacket
-import com.dogecoding.android_embedded.inertia.components.optical_output.ui.OpticalScannerConfig
-import com.dogecoding.android_embedded.inertia.components.optical_output.ui.OpticalScannerFragment
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.ui.OpticalScannerConfig
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.ui.OpticalScannerFragment
 import com.dogecoding.homelight.R
 import com.dogecoding.homelight.cloud.HomeLightCloudViewModel
 import com.dogecoding.homelight.data.HomeLightRepository

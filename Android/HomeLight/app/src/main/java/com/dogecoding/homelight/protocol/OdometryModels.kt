@@ -1,36 +1,46 @@
 package com.dogecoding.homelight.protocol
 
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.android_embedded.inertia.components.odometry.OdometryBase
-import com.dogecoding.android_embedded.inertia.components.odometry.OdometryRecordParser
-import com.dogecoding.android_embedded.inertia.components.optical_output.protocol.CapturedOpticalPacket
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.android_embedded.inertia.components.storage.versioned_record.VersionedRecordHeader
+
+/**
+ * Optical report metadata extracted from a HomeLight optical packet or CompactFieldStream document.
+ */
+data class HomeLightOpticalMetadata(
+    val installationId: Long?,
+    val installationName: String?,
+    val recordFormat: Int = 0,
+) {
+    val installationIdHex: String
+        get() = "0x%08X".format((installationId ?: 0L) and 0xFFFF_FFFFL)
+}
 
 /**
  * Decoded HomeLight optical odometry dump derived from a generic Layer 1 [CapturedOpticalPacket].
  *
- * Parses the HomeLight Layer 2 report payload via [HomeLightOpticalReportParser] to extract both
- * the lamp's self-identifying metadata ([metadata]: `installationId`, `installationName`,
- * `recordFormat`, `errorCode`, `errorLog`) and the optional versioned odometry record
- * ([header], [base], [installationPayload]).
+ * Supports both auto-descriptive CompactFieldStream (CFS) v1 documents ([cfsDocument]) and
+ * legacy binary records ([base], [installationPayload]).
  */
 data class CapturedOdometryDump(
     val rawBytes: ByteArray,
-    val metadata: OpticalPacketMetadata? = null,
-    val header: VersionedRecordHeader?,
-    val base: OdometryBase?,
-    val installationPayload: ByteArray,
-    val hasRecord: Boolean = base != null || installationPayload.isNotEmpty(),
-    val linkCrcValid: Boolean,
-    val recordChecksumValid: Boolean,
-    val capturedAtEpochMs: Long,
+    val metadata: HomeLightOpticalMetadata? = null,
+    val header: VersionedRecordHeader? = null,
+    val base: OdometryBase? = null,
+    val cfsDocument: CompactFieldStreamDocument? = null,
+    val installationPayload: ByteArray = ByteArray(0),
+    val hasRecord: Boolean = base != null || installationPayload.isNotEmpty() || cfsDocument != null,
+    val linkCrcValid: Boolean = true,
+    val recordChecksumValid: Boolean = true,
+    val capturedAtEpochMs: Long = System.currentTimeMillis(),
     val parseNote: String? = null,
 ) {
     /**
-     * True when the optical link CRC passed, packet metadata decoded cleanly, and either
-     * no odometry record was attached (diagnostic-only packet) or its Fletcher32 checksum passed.
+     * True when the optical link CRC passed and either metadata decoded or a record/CFS document was present.
      */
     val isValidPacket: Boolean
-        get() = linkCrcValid && metadata != null && (!hasRecord || recordChecksumValid)
+        get() = linkCrcValid && (metadata != null || cfsDocument != null) && (!hasRecord || recordChecksumValid)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -39,6 +49,7 @@ data class CapturedOdometryDump(
             metadata == other.metadata &&
             header == other.header &&
             base == other.base &&
+            cfsDocument == other.cfsDocument &&
             installationPayload.contentEquals(other.installationPayload) &&
             hasRecord == other.hasRecord &&
             linkCrcValid == other.linkCrcValid &&
@@ -52,6 +63,7 @@ data class CapturedOdometryDump(
         result = 31 * result + (metadata?.hashCode() ?: 0)
         result = 31 * result + (header?.hashCode() ?: 0)
         result = 31 * result + (base?.hashCode() ?: 0)
+        result = 31 * result + (cfsDocument?.hashCode() ?: 0)
         result = 31 * result + installationPayload.contentHashCode()
         result = 31 * result + hasRecord.hashCode()
         result = 31 * result + linkCrcValid.hashCode()
@@ -63,39 +75,25 @@ data class CapturedOdometryDump(
 
     companion object {
         /**
-         * Decodes a generic Layer 1 [CapturedOpticalPacket] into a HomeLight [CapturedOdometryDump],
-         * parsing the HomeLight Layer 2 report envelope and applying strict schema checks for
-         * known [OpticalRecordFormats] while keeping unknown record formats opaque.
+         * Decodes a generic Layer 1 [CapturedOpticalPacket] into a HomeLight [CapturedOdometryDump].
+         *
+         * First attempts auto-descriptive CompactFieldStream (CFS) document parsing. If the payload
+         * is a valid CFS document, extracts metadata, base fields, and tree representation automatically.
+         * Otherwise, keeps raw payload bytes opaque.
          */
-        fun fromOpticalPacket(packet: CapturedOpticalPacket): CapturedOdometryDump {
-            val parsedReport = when (val reportResult = HomeLightOpticalReportParser.parse(packet.payloadBytes)) {
-                is HomeLightOpticalReportParser.ParseResult.Valid -> reportResult
-                is HomeLightOpticalReportParser.ParseResult.Invalid -> {
-                    return CapturedOdometryDump(
-                        rawBytes = packet.rawFrameBytes,
-                        metadata = null,
-                        header = null,
-                        base = null,
-                        installationPayload = packet.payloadBytes,
-                        hasRecord = false,
-                        linkCrcValid = packet.linkCrcValid,
-                        recordChecksumValid = false,
-                        capturedAtEpochMs = packet.capturedAtEpochMs,
-                        parseNote = reportResult.reason,
-                    )
-                }
-            }
-
-            val metadata = parsedReport.metadata
-            val recordBytes = parsedReport.recordBytes
-            if (recordBytes.isEmpty()) {
+        fun fromOpticalPacket(packet: CapturedOpticalPacket): CapturedOpticalPacketDumpResult {
+            val cfsDoc = HomeLightCfsOdometryDecoder.decode(packet.payloadBytes)
+            if (cfsDoc != null) {
+                val extractedMeta = HomeLightCfsOdometryDecoder.extractMetadata(cfsDoc)
+                val extractedBase = HomeLightCfsOdometryDecoder.extractBase(cfsDoc)
                 return CapturedOdometryDump(
                     rawBytes = packet.rawFrameBytes,
-                    metadata = metadata,
+                    metadata = extractedMeta,
                     header = null,
-                    base = null,
-                    installationPayload = ByteArray(0),
-                    hasRecord = false,
+                    base = extractedBase,
+                    cfsDocument = cfsDoc,
+                    installationPayload = packet.payloadBytes,
+                    hasRecord = true,
                     linkCrcValid = packet.linkCrcValid,
                     recordChecksumValid = true,
                     capturedAtEpochMs = packet.capturedAtEpochMs,
@@ -103,72 +101,21 @@ data class CapturedOdometryDump(
                 )
             }
 
-            if (metadata.recordFormat == OpticalRecordFormats.HALL_LAMP_V1) {
-                return when (val recordResult = OdometryRecordParser.parse(recordBytes)) {
-                    is OdometryRecordParser.ParseResult.Valid -> {
-                        val schemaMatches =
-                            recordResult.header.version == 1 &&
-                                recordBytes.size == OpticalRecordFormats.HALL_LAMP_V1_RECORD_SIZE &&
-                                recordResult.installationPayload.size == DecodedInstallationMetrics.HallLampMetrics.BYTE_SIZE
-                        if (schemaMatches) {
-                            CapturedOdometryDump(
-                                rawBytes = packet.rawFrameBytes,
-                                metadata = metadata,
-                                header = recordResult.header,
-                                base = recordResult.base,
-                                installationPayload = recordResult.installationPayload,
-                                hasRecord = true,
-                                linkCrcValid = packet.linkCrcValid,
-                                recordChecksumValid = true,
-                                capturedAtEpochMs = packet.capturedAtEpochMs,
-                                parseNote = null,
-                            )
-                        } else {
-                            CapturedOdometryDump(
-                                rawBytes = packet.rawFrameBytes,
-                                metadata = metadata,
-                                header = recordResult.header,
-                                base = null,
-                                installationPayload = recordBytes,
-                                hasRecord = true,
-                                linkCrcValid = packet.linkCrcValid,
-                                recordChecksumValid = false,
-                                capturedAtEpochMs = packet.capturedAtEpochMs,
-                                parseNote = "HallLamp v1 record schema mismatch: expected ${OpticalRecordFormats.HALL_LAMP_V1_RECORD_SIZE} B v1, got ${recordBytes.size} B v${recordResult.header.version}",
-                            )
-                        }
-                    }
-
-                    is OdometryRecordParser.ParseResult.Invalid -> {
-                        CapturedOdometryDump(
-                            rawBytes = packet.rawFrameBytes,
-                            metadata = metadata,
-                            header = recordResult.header,
-                            base = null,
-                            installationPayload = recordBytes,
-                            hasRecord = true,
-                            linkCrcValid = packet.linkCrcValid,
-                            recordChecksumValid = false,
-                            capturedAtEpochMs = packet.capturedAtEpochMs,
-                            parseNote = recordResult.reason,
-                        )
-                    }
-                }
-            }
-
-            // Unknown recordFormat: keep the record bytes completely opaque per protocol contract.
             return CapturedOdometryDump(
                 rawBytes = packet.rawFrameBytes,
-                metadata = metadata,
+                metadata = null,
                 header = null,
                 base = null,
-                installationPayload = recordBytes,
-                hasRecord = true,
+                cfsDocument = null,
+                installationPayload = packet.payloadBytes,
+                hasRecord = packet.payloadBytes.isNotEmpty(),
                 linkCrcValid = packet.linkCrcValid,
                 recordChecksumValid = true,
                 capturedAtEpochMs = packet.capturedAtEpochMs,
-                parseNote = null,
+                parseNote = "Opaque optical payload (${packet.payloadBytes.size} bytes)",
             )
         }
     }
 }
+
+typealias CapturedOpticalPacketDumpResult = CapturedOdometryDump

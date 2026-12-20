@@ -48,19 +48,7 @@ internal object OpticalCaptureFormatter {
         binding.tvCaptureMatchBadge.setTextColor(ContextCompat.getColor(ctx, matchColorRes))
 
         binding.tvCaptureMetaLine.text = formatMetaLine(dump)
-
-        if (meta != null && meta.hasError) {
-            binding.tvCaptureDeviceError.visibility = View.VISIBLE
-            binding.tvCaptureDeviceError.text = buildString {
-                append("Lamp Error #${meta.errorCode}")
-                if (meta.errorLog.isNotBlank()) {
-                    append(": ")
-                    append(meta.errorLog)
-                }
-            }
-        } else {
-            binding.tvCaptureDeviceError.visibility = View.GONE
-        }
+        binding.tvCaptureDeviceError.visibility = View.GONE
 
         binding.tvCaptureResultBody.text = formatCaptureSummary(dump)
         binding.btnOpenDetectedLamp.isEnabled = resolved != null
@@ -79,34 +67,42 @@ internal object OpticalCaptureFormatter {
     fun formatCaptureSummary(dump: CapturedOdometryDump): String = buildString {
         val base = dump.base
         val recordFormat = dump.metadata?.recordFormat ?: 0
+        val cfsDoc = dump.cfsDocument
+
         if (base != null) {
             append("Up ${formatDurationSeconds(base.upTimeSeconds)} • ${base.bootCounter} boots")
             dump.header?.let { append(" • v${it.version}") }
-            append("\nStart: ${base.startDate.toIsoString()}")
+            if (base.startDate.year > 0) {
+                append("\nStart: ${base.startDate.toIsoString()}")
+            }
             append(if (dump.recordChecksumValid) " • Record OK" else " • Record CRC WARN")
+        }
 
-            if (dump.installationPayload.isNotEmpty()) {
-                when (val decoded = InstallationOdometryCodec.decode(recordFormat, dump.installationPayload)) {
-                    is DecodedInstallationMetrics.HallLampMetrics -> {
-                        append("\nActive ${formatDurationSeconds(decoded.activeSeconds)} • ${decoded.presenceDetectionCount} detections")
-                    }
-                    is DecodedInstallationMetrics.CouchLightMetrics -> {
-                        append("\n${decoded.buttonPressCount} touches • White ${formatDurationSeconds(decoded.whiteLightingSeconds)}")
-                    }
-                    is DecodedInstallationMetrics.BaseLampMetrics -> {
-                        append("\nOn ${formatDurationSeconds(decoded.onSeconds)} • Off ${formatDurationSeconds(decoded.offSeconds)}")
-                    }
-                    is DecodedInstallationMetrics.RawPayload -> {
-                        append("\nInstallation payload: ${decoded.bytes.size} bytes")
-                    }
+        if (cfsDoc != null) {
+            if (base != null) append("\n\n")
+            append("--- CFS Document (v${cfsDoc.version}) ---\n")
+            append(cfsDoc.formatPretty())
+        } else if (dump.installationPayload.isNotEmpty()) {
+            when (val decoded = InstallationOdometryCodec.decode(recordFormat, dump.installationPayload)) {
+                is DecodedInstallationMetrics.CfsDocumentMetrics -> {
+                    append("\n--- CFS Document (v${decoded.document.version}) ---\n")
+                    append(decoded.document.formatPretty())
+                }
+                is DecodedInstallationMetrics.HallLampMetrics -> {
+                    append("\nActive ${formatDurationSeconds(decoded.activeSeconds)} • ${decoded.presenceDetectionCount} detections")
+                }
+                is DecodedInstallationMetrics.CouchLightMetrics -> {
+                    append("\n${decoded.buttonPressCount} touches • White ${formatDurationSeconds(decoded.whiteLightingSeconds)}")
+                }
+                is DecodedInstallationMetrics.BaseLampMetrics -> {
+                    append("\nOn ${formatDurationSeconds(decoded.onSeconds)} • Off ${formatDurationSeconds(decoded.offSeconds)}")
+                }
+                is DecodedInstallationMetrics.RawPayload -> {
+                    append("\nInstallation payload: ${decoded.bytes.size} bytes")
                 }
             }
         } else if (!dump.hasRecord) {
-            if (dump.metadata?.hasError == true) {
-                append("Diagnostic packet (no odometry record attached)")
-            } else {
-                append("Valid envelope (no odometry record attached)")
-            }
+            append("Valid envelope (no odometry record attached)")
         } else {
             append("Opaque record (${OpticalRecordFormats.formatHex(recordFormat)}): ${dump.installationPayload.size} bytes")
         }

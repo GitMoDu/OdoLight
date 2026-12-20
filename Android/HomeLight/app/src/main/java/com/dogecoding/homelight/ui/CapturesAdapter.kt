@@ -66,8 +66,6 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
             val hasParsedBase = capture.recordVersion > 0 || !capture.startDateIso.isNullOrBlank() ||
                 capture.upTimeSeconds > 0L || capture.bootCounter > 0L
             binding.tvCaptureMetrics.text = when {
-                capture.errorCode != 0 && !hasParsedBase ->
-                    "Diagnostic Error #${capture.errorCode} • $crcLabel"
                 !hasParsedBase && payloadBytes.isNotEmpty() ->
                     "Opaque record (${OpticalRecordFormats.formatHex(capture.recordFormat)}) • ${payloadBytes.size} B • $crcLabel"
                 !hasParsedBase ->
@@ -83,20 +81,7 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
                 isDemo = capture.isDemo,
                 demoLampType = lampType,
             )
-            val summary = buildList {
-                if (capture.errorCode != 0 || !capture.errorLog.isNullOrBlank()) {
-                    add(
-                        buildString {
-                            append("Error #${capture.errorCode}")
-                            if (!capture.errorLog.isNullOrBlank()) {
-                                append(": ")
-                                append(capture.errorLog)
-                            }
-                        },
-                    )
-                }
-                formatDecodedSummaryLine(decoded)?.let { add(it) }
-            }.joinToString(" • ").takeIf { it.isNotBlank() }
+            val summary = formatDecodedSummaryLine(decoded)
 
             if (summary != null) {
                 binding.tvCaptureInstallSummary.visibility = View.VISIBLE
@@ -108,6 +93,8 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
     }
 
     private fun formatDecodedSummaryLine(metrics: DecodedInstallationMetrics): String? = when (metrics) {
+        is DecodedInstallationMetrics.CfsDocumentMetrics ->
+            "CFS Doc v${metrics.document.version} (${metrics.document.children.size} nodes)"
         is DecodedInstallationMetrics.HallLampMetrics ->
             "Active ${formatDurationSeconds(metrics.activeSeconds)} • ${metrics.presenceDetectionCount} presence detections"
         is DecodedInstallationMetrics.CouchLightMetrics ->

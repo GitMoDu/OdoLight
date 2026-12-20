@@ -1,5 +1,10 @@
 package com.dogecoding.homelight.protocol
 
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CfsConcept
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CfsNumeric
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamEncoder
+import com.dogecoding.android_embedded.inertia.components.date_time.TextDate
 import com.dogecoding.android_embedded.inertia.components.odometry.OdometryBase
 import com.dogecoding.android_embedded.inertia.components.storage.versioned_record.VersionedRecordHeader
 import java.nio.ByteBuffer
@@ -38,7 +43,12 @@ enum class LampType(
 }
 
 sealed interface DecodedInstallationMetrics {
-    /** Mirrors `HallLamp::Odometry::Metrics` (16 bytes LE). */
+    /** Auto-descriptive CompactFieldStream v1 document tree. */
+    data class CfsDocumentMetrics(
+        val document: CompactFieldStreamDocument,
+    ) : DecodedInstallationMetrics
+
+    /** Legacy `HallLamp::Odometry::Metrics` (16 bytes LE). */
     data class HallLampMetrics(
         val activeSeconds: ULong,
         val presenceDetectionCount: ULong,
@@ -48,7 +58,7 @@ sealed interface DecodedInstallationMetrics {
         }
     }
 
-    /** Mirrors `CouchLight::OdometryMetrics` (40 bytes LE). */
+    /** Legacy `CouchLight::OdometryMetrics` (40 bytes LE). */
     data class CouchLightMetrics(
         val buttonPressCount: ULong,
         val offSeconds: ULong,
@@ -64,7 +74,7 @@ sealed interface DecodedInstallationMetrics {
         }
     }
 
-    /** Mirrors `HomeLight::Odometry::BaseOdometryLampStruct` (16 bytes LE). */
+    /** Legacy synthetic demo lamp metrics (16 bytes LE). */
     data class BaseLampMetrics(
         val onSeconds: ULong,
         val offSeconds: ULong,
@@ -74,7 +84,7 @@ sealed interface DecodedInstallationMetrics {
         }
     }
 
-    /** Fallback when installation payload is empty or unknown format. */
+    /** Fallback when installation payload is opaque bytes. */
     data class RawPayload(
         val bytes: ByteArray,
     ) : DecodedInstallationMetrics {
@@ -86,17 +96,13 @@ sealed interface DecodedInstallationMetrics {
 }
 
 /**
- * Known `HomeLight::OpticalOutput` `recordFormat` schema IDs (`uint16_t`).
- *
- * Unknown format IDs MUST remain opaque ([DecodedInstallationMetrics.RawPayload]) and MUST NOT
- * be parsed as a versioned odometry storage record or coerced into a known installation schema.
+ * Known HomeLight optical report `recordFormat` schema IDs (`uint16_t`).
  */
 object OpticalRecordFormats {
-    /**
-     * `HallLamp::Odometry::OpticalRecord::Format` (`examples/HallLamp/Odometry/OpticalRecord.h`):
-     * 44-byte packed v1 Fletcher32 versioned record containing 20-byte `OdometryBase` +
-     * 16-byte `HallLampMetrics` (`activeSeconds`, `presenceDetectionCount`).
-     */
+    /** Auto-descriptive CompactFieldStream document format ID. */
+    const val CFS_DOCUMENT_V1: Int = 0xCF50
+
+    /** Legacy Hall Lamp v1 record format. */
     const val HALL_LAMP_V1: Int = 0x0101
     const val HALL_LAMP_V1_RECORD_SIZE: Int =
         VersionedRecordHeader.BYTE_SIZE +
@@ -109,13 +115,15 @@ object OpticalRecordFormats {
 
 object InstallationOdometryCodec {
     /**
-     * Strictly decodes an installation payload by wire [recordFormat].
-     *
-     * Any unknown [recordFormat] or size mismatch remains opaque as
-     * [DecodedInstallationMetrics.RawPayload].
+     * Decodes an installation payload by wire [recordFormat], attempting CFS document parsing first.
      */
     fun decode(recordFormat: Int, payload: ByteArray): DecodedInstallationMetrics {
         if (payload.isEmpty()) return DecodedInstallationMetrics.RawPayload(payload)
+
+        val cfsDoc = HomeLightCfsOdometryDecoder.decode(payload)
+        if (cfsDoc != null) {
+            return DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
+        }
 
         return when (recordFormat) {
             OpticalRecordFormats.HALL_LAMP_V1 -> {
@@ -135,10 +143,7 @@ object InstallationOdometryCodec {
     }
 
     /**
-     * Decodes a stored capture's installation payload. Real captures (`isDemo == false`) always
-     * dispatch strictly by [recordFormat] and leave unknown formats opaque. Shipped local demo
-     * samples (`isDemo == true` with `recordFormat == 0`) may decode their bundled showcase
-     * metrics via [demoLampType].
+     * Decodes a stored capture's installation payload.
      */
     fun decodeForStoredCapture(
         recordFormat: Int,
@@ -148,7 +153,14 @@ object InstallationOdometryCodec {
     ): DecodedInstallationMetrics {
         val byFormat = decode(recordFormat, payload)
         if (byFormat !is DecodedInstallationMetrics.RawPayload) return byFormat
-        if (!isDemo || recordFormat != 0 || payload.isEmpty() || demoLampType == null) {
+        if (payload.isEmpty()) return byFormat
+
+        val cfsDoc = HomeLightCfsOdometryDecoder.decode(payload)
+        if (cfsDoc != null) {
+            return DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
+        }
+
+        if (!isDemo || recordFormat != 0 || demoLampType == null) {
             return byFormat
         }
 
@@ -185,6 +197,10 @@ object InstallationOdometryCodec {
     }
 
     fun encode(metrics: DecodedInstallationMetrics): ByteArray = when (metrics) {
+        is DecodedInstallationMetrics.CfsDocumentMetrics -> {
+            HomeLightCfsOdometryEncoder.encodeDocument(metrics.document)
+        }
+
         is DecodedInstallationMetrics.HallLampMetrics -> {
             ByteBuffer.allocate(DecodedInstallationMetrics.HallLampMetrics.BYTE_SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN)
@@ -213,6 +229,188 @@ object InstallationOdometryCodec {
         }
 
         is DecodedInstallationMetrics.RawPayload -> metrics.bytes.copyOf()
+    }
+}
+
+/**
+ * Tools for building auto-descriptive CompactFieldStream (CFS) odometry documents for HomeLight lamps.
+ */
+object HomeLightCfsOdometryEncoder {
+
+    @OptIn(ExperimentalUnsignedTypes::class)
+    fun encodeDocument(document: CompactFieldStreamDocument): ByteArray {
+        val encoder = CompactFieldStreamEncoder()
+        encoder.writeVersion(document.version)
+        fun writeNodes(nodes: List<CompactFieldStreamDocument.CfsNode>) {
+            for (node in nodes) {
+                when (node) {
+                    is CompactFieldStreamDocument.CfsNode.Structure -> {
+                        val cid = node.conceptId
+                        if (cid != null) {
+                            encoder.beginStructure(cid)
+                        } else {
+                            encoder.beginStructure()
+                        }
+                        writeNodes(node.children)
+                        encoder.endStructure()
+                    }
+                    is CompactFieldStreamDocument.CfsNode.Numeric -> {
+                        node.asUnsigned()?.let {
+                            encoder.writeUnsigned(node.code, it)
+                        } ?: node.asSigned()?.let {
+                            encoder.writeSigned(node.code, it)
+                        } ?: encoder.writeByteArray(node.rawBytes)
+                    }
+                    is CompactFieldStreamDocument.CfsNode.Layout -> {
+                        node.asUnsignedComponents()?.let {
+                            encoder.writeUnsignedLayout(node.code, it)
+                        } ?: node.asSignedComponents()?.let {
+                            encoder.writeSignedLayout(node.code, it)
+                        } ?: encoder.writeByteArray(node.rawBytes)
+                    }
+                    is CompactFieldStreamDocument.CfsNode.Text -> {
+                        encoder.writeText(node.text)
+                    }
+                    is CompactFieldStreamDocument.CfsNode.Bytes -> {
+                        encoder.writeByteArray(node.data)
+                    }
+                }
+            }
+        }
+        writeNodes(document.children)
+        encoder.finish()
+        return encoder.toByteArray()
+    }
+
+    @OptIn(ExperimentalUnsignedTypes::class)
+    fun encodeCfsOdometry(
+        installationId: Long?,
+        installationName: String?,
+        bootCounter: ULong,
+        upTimeSeconds: ULong,
+        startDate: TextDate? = null,
+        activeSeconds: ULong? = null,
+        presenceCount: ULong? = null,
+    ): ByteArray {
+        val encoder = CompactFieldStreamEncoder()
+        encoder.writeVersion(1uL)
+
+        // Device / Installation identity metadata structure
+        if (installationId != null || !installationName.isNullOrBlank()) {
+            encoder.beginStructure(CfsConcept.INSTALLATION)
+            installationId?.let { id ->
+                encoder.writeUnsigned(CfsNumeric.FLAGS, id.toULong())
+            }
+            if (!installationName.isNullOrBlank()) {
+                encoder.writeText(installationName)
+            }
+            encoder.endStructure()
+        }
+
+        // Odometry base structure
+        encoder.beginStructure(CfsConcept.ODOMETER)
+        encoder.beginStructure(CfsConcept.BOOT)
+        encoder.writeUnsigned(CfsNumeric.COUNTER, bootCounter)
+        encoder.endStructure()
+        encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, upTimeSeconds)
+        if (startDate != null && startDate.year > 0) {
+            encoder.writeUnsignedLayout(
+                CfsNumeric.DATE_YMD,
+                ulongArrayOf(startDate.year.toULong(), startDate.month.toULong(), startDate.day.toULong()),
+            )
+        }
+
+        if (activeSeconds != null || presenceCount != null) {
+            encoder.beginStructure(CfsConcept.LIGHT)
+            activeSeconds?.let { encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, it) }
+            presenceCount?.let { encoder.writeUnsigned(CfsNumeric.COUNTER, it) }
+            encoder.endStructure()
+        }
+
+        encoder.endStructure()
+
+        encoder.finish()
+        return encoder.toByteArray()
+    }
+}
+
+/**
+ * Decoder tools for parsing and extracting base metadata & fields from CFS odometry documents.
+ */
+object HomeLightCfsOdometryDecoder {
+
+    fun decode(bytes: ByteArray): CompactFieldStreamDocument? {
+        if (bytes.isEmpty()) return null
+        val result = CompactFieldStreamDocument.parse(bytes)
+        return if (result is CompactFieldStreamDocument.ParseResult.Valid) {
+            result.document
+        } else {
+            null
+        }
+    }
+
+    fun extractMetadata(doc: CompactFieldStreamDocument): HomeLightOpticalMetadata? {
+        val instStruct = doc.findFirstStructure(CfsConcept.INSTALLATION)
+            ?: doc.findFirstStructure(CfsConcept.DEVICE)
+            ?: doc.findFirstStructure(CfsConcept.ID)
+
+        val idVal = instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.UNSIGNED)?.asUnsigned()
+            ?: instStruct?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
+            ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>()
+                .firstOrNull { it.code == CfsNumeric.FLAGS.code || it.code == CfsNumeric.UNSIGNED.code }?.asUnsigned()
+
+        val nameVal = instStruct?.findFirstText()?.text
+            ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Text>().firstOrNull()?.text
+
+        if (idVal == null && nameVal.isNullOrBlank()) {
+            return null
+        }
+
+        return HomeLightOpticalMetadata(
+            installationId = idVal?.toLong(),
+            installationName = nameVal,
+            recordFormat = OpticalRecordFormats.CFS_DOCUMENT_V1,
+        )
+    }
+
+    fun extractBase(doc: CompactFieldStreamDocument): OdometryBase? {
+        val odoStruct = doc.findFirstStructure(CfsConcept.ODOMETER)
+            ?: doc.findFirstStructure(CfsConcept.BOOT)
+            ?: doc.findFirstStructure(CfsConcept.UPTIME)
+
+        val bootCount = odoStruct?.findFirstStructure(CfsConcept.BOOT)?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
+            ?: odoStruct?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
+            ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>()
+                .firstOrNull { it.code == CfsNumeric.COUNTER.code }?.asUnsigned()
+            ?: 0uL
+
+        val uptime = odoStruct?.findFirstNumeric(CfsNumeric.DURATION_SECONDS)?.asUnsigned()
+            ?: odoStruct?.findFirstStructure(CfsConcept.UPTIME)?.findFirstNumeric(CfsNumeric.DURATION_SECONDS)?.asUnsigned()
+            ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>()
+                .firstOrNull { it.code == CfsNumeric.DURATION_SECONDS.code }?.asUnsigned()
+            ?: 0uL
+
+        @OptIn(ExperimentalUnsignedTypes::class)
+        val dateLayout = odoStruct?.findFirstLayout(CfsNumeric.DATE_YMD)?.asUnsignedComponents()
+            ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Layout>()
+                .firstOrNull { it.code == CfsNumeric.DATE_YMD.code }?.asUnsignedComponents()
+
+        val startDate = if (dateLayout != null && dateLayout.size == 3) {
+            TextDate(dateLayout[0].toInt(), dateLayout[1].toInt(), dateLayout[2].toInt())
+        } else {
+            TextDate(0, 0, 0)
+        }
+
+        if (bootCount == 0uL && uptime == 0uL && startDate.year == 0) {
+            return null
+        }
+
+        return OdometryBase(
+            startDate = startDate,
+            bootCounter = bootCount,
+            upTimeSeconds = uptime,
+        )
     }
 }
 

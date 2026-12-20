@@ -3,7 +3,7 @@
 
 #include <Arduino.h>
 #include <SPI.h>
-#include <IntegerRayInertia.h>
+#include <InertiaModel.h>
 
 namespace Device
 {
