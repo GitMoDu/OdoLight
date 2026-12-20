@@ -5,11 +5,14 @@ import android.net.Uri
 import com.dogecoding.homelight.data.db.HomeLightDao
 import com.dogecoding.homelight.data.db.LampEntity
 import com.dogecoding.homelight.data.db.OdometryCaptureEntity
-import com.dogecoding.homelight.protocol.CapturedOdometryDump
+import com.dogecoding.homelight.protocol.CapturedInstallationReport
 import com.dogecoding.homelight.protocol.DecodedInstallationMetrics
-import com.dogecoding.homelight.protocol.InstallationOdometryCodec
+import com.dogecoding.homelight.protocol.InstallationReportCodec
+import com.dogecoding.homelight.protocol.LampFixtureEnum
+import com.dogecoding.homelight.protocol.LampLayoutEnum
 import com.dogecoding.homelight.protocol.LampType
 import com.dogecoding.homelight.protocol.OpticalRecordFormats
+import com.dogecoding.homelight.protocol.PlaceContextEnum
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,7 +29,7 @@ data class LampSummary(
 ) {
     val decodedLatestMetrics: DecodedInstallationMetrics?
         get() = latestCapture?.let {
-            InstallationOdometryCodec.decodeForStoredCapture(
+            InstallationReportCodec.decodeForStoredCapture(
                 recordFormat = it.recordFormat,
                 payload = it.installationPayloadBytes(),
                 isDemo = it.isDemo,
@@ -42,7 +45,7 @@ data class LampDetail(
     val latestCapture: OdometryCaptureEntity? get() = captures.firstOrNull()
     val decodedLatestMetrics: DecodedInstallationMetrics?
         get() = latestCapture?.let {
-            InstallationOdometryCodec.decodeForStoredCapture(
+            InstallationReportCodec.decodeForStoredCapture(
                 recordFormat = it.recordFormat,
                 payload = it.installationPayloadBytes(),
                 isDemo = it.isDemo,
@@ -279,9 +282,9 @@ class HomeLightRepository(
      *   signals [LampMatchKind.CREATED_NEW] so the scanner can present the "New lamp found!" icon prompt.
      */
     suspend fun resolveAndSaveOpticalCapture(
-        dump: CapturedOdometryDump,
+        report: CapturedInstallationReport,
     ): ResolvedOpticalCapture {
-        val meta = dump.metadata
+        val meta = report.metadata
         val now = System.currentTimeMillis()
         val instId = meta?.installationId
         val instName = meta?.installationName?.trim().orEmpty()
@@ -289,13 +292,24 @@ class HomeLightRepository(
         val (resolvedLamp, matchKind) = if (instId != null) {
             val active = dao.findActiveLampByInstallationId(instId)
             if (active != null) {
-                active to LampMatchKind.MATCHED_EXISTING
+                val updated = if (meta != null && (meta.fixture != LampFixtureEnum.UNKNOWN || meta.placeContext != PlaceContextEnum.UNSPECIFIED)) {
+                    val newFix = if (meta.fixture != LampFixtureEnum.UNKNOWN) meta.fixture.name else active.fixtureName
+                    val newLay = if (meta.layout != LampLayoutEnum.SINGLE || active.layoutName == LampLayoutEnum.SINGLE.name) meta.layout.name else active.layoutName
+                    val newPlace = if (meta.placeContext != PlaceContextEnum.UNSPECIFIED) meta.placeContext.name else active.placeContextName
+                    if (newFix != active.fixtureName || newLay != active.layoutName || newPlace != active.placeContextName) {
+                        val modified = active.copy(
+                            fixtureName = newFix,
+                            layoutName = newLay,
+                            placeContextName = newPlace,
+                            updatedAtEpochMs = now,
+                        )
+                        dao.upsertLamp(modified)
+                        modified
+                    } else active
+                } else active
+                updated to LampMatchKind.MATCHED_EXISTING
             } else {
                 val previous = dao.findAnyLampByInstallationId(instId)
-                val inferredType = inferLampTypeFromPacket(
-                    installationName = instName,
-                    recordFormat = meta.recordFormat,
-                )
                 val canonicalId = previous?.id ?: LampEntity.canonicalIdForInstallation(instId)
                 val displayName = instName.ifBlank {
                     previous?.name?.takeIf { it.isNotBlank() } ?: "Lamp $canonicalId"
@@ -305,13 +319,16 @@ class HomeLightRepository(
                     installationId = instId,
                     name = displayName,
                     location = previous?.location.orEmpty(),
-                    lampType = inferredType.name,
-                    hardwareSummary = "Optical ID $canonicalId · Format ${OpticalRecordFormats.formatHex(meta.recordFormat)}",
+                    lampType = LampType.GENERIC_LAMP.name,
+                    fixtureName = meta?.fixture?.name ?: LampFixtureEnum.UNKNOWN.name,
+                    layoutName = meta?.layout?.name ?: LampLayoutEnum.SINGLE.name,
+                    placeContextName = meta?.placeContext?.name ?: PlaceContextEnum.UNSPECIFIED.name,
+                    hardwareSummary = "Optical ID $canonicalId · Format ${OpticalRecordFormats.formatHex(meta?.recordFormat ?: 0)}",
                     notes = previous?.notes?.takeIf { it.isNotBlank() }
                         ?: "Discovered via HomeLight OpticalOutput stream.",
                     preferredBlobLayout = BlobLayoutPreset.HORIZONTAL_STRIP.name,
                     iconRef = null,
-                    accentColorHex = inferredType.defaultAccentHex,
+                    accentColorHex = LampType.GENERIC_LAMP.defaultAccentHex,
                     isShippedDemo = false,
                     createdAtEpochMs = previous?.createdAtEpochMs ?: now,
                     updatedAtEpochMs = maxOf(now, (previous?.updatedAtEpochMs ?: 0L) + 1L),
@@ -328,6 +345,9 @@ class HomeLightRepository(
                 name = instName.ifBlank { "Scanned Lamp" },
                 location = "",
                 lampType = LampType.CUSTOM.name,
+                fixtureName = meta?.fixture?.name ?: LampFixtureEnum.UNKNOWN.name,
+                layoutName = meta?.layout?.name ?: LampLayoutEnum.SINGLE.name,
+                placeContextName = meta?.placeContext?.name ?: PlaceContextEnum.UNSPECIFIED.name,
                 hardwareSummary = "Captured via OpticalOutput",
                 notes = "",
                 preferredBlobLayout = BlobLayoutPreset.HORIZONTAL_STRIP.name,
@@ -342,7 +362,7 @@ class HomeLightRepository(
             created to LampMatchKind.CREATED_NEW
         }
 
-        val capture = saveOpticalCapture(resolvedLamp.id, dump)
+        val capture = saveOpticalCapture(resolvedLamp.id, report)
         return ResolvedOpticalCapture(
             lamp = resolvedLamp,
             capture = capture,
@@ -352,28 +372,28 @@ class HomeLightRepository(
 
     suspend fun saveOpticalCapture(
         lampId: String,
-        dump: CapturedOdometryDump,
+        report: CapturedInstallationReport,
     ): OdometryCaptureEntity {
         val encoder = Base64.getEncoder()
-        val meta = dump.metadata
+        val meta = report.metadata
         val lampClearedAt = dao.getLampById(lampId)?.historyClearedAtEpochMs ?: 0L
         val effectiveCapturedAt = if (lampClearedAt > 0L) {
-            maxOf(dump.capturedAtEpochMs, lampClearedAt + 1L)
+            maxOf(report.capturedAtEpochMs, lampClearedAt + 1L)
         } else {
-            dump.capturedAtEpochMs
+            report.capturedAtEpochMs
         }
         val entity = OdometryCaptureEntity(
             id = UUID.randomUUID().toString(),
             lampId = lampId,
             capturedAtEpochMs = effectiveCapturedAt,
-            recordVersion = dump.header?.version ?: 0,
-            startDateIso = dump.base?.startDate?.toIsoString(),
-            bootCounter = dump.base?.bootCounter?.toLong() ?: 0L,
-            upTimeSeconds = dump.base?.upTimeSeconds?.toLong() ?: 0L,
-            installationPayloadBase64 = encoder.encodeToString(dump.installationPayload),
-            rawFrameBase64 = encoder.encodeToString(dump.rawBytes),
-            linkCrcValid = dump.linkCrcValid,
-            recordChecksumValid = dump.recordChecksumValid,
+            recordVersion = report.header?.version ?: 0,
+            startDateIso = report.base?.startDate?.toIsoString(),
+            bootCounter = report.base?.bootCounter?.toLong() ?: 0L,
+            upTimeSeconds = report.base?.upTimeSeconds?.toLong() ?: 0L,
+            installationPayloadBase64 = encoder.encodeToString(report.installationPayload),
+            rawFrameBase64 = encoder.encodeToString(report.rawBytes),
+            linkCrcValid = report.linkCrcValid,
+            recordChecksumValid = report.recordChecksumValid,
             isDemo = false,
             syncedToCloud = false,
             opticalInstallationId = meta?.installationId,
@@ -383,20 +403,6 @@ class HomeLightRepository(
         dao.upsertCapture(entity)
         notifyLocalMutation()
         return entity
-    }
-
-    private fun inferLampTypeFromPacket(
-        installationName: String,
-        recordFormat: Int,
-    ): LampType {
-        if (recordFormat == OpticalRecordFormats.HALL_LAMP_V1) return LampType.HALL_LAMP
-        val lower = installationName.lowercase()
-        return when {
-            lower.contains("hall") -> LampType.HALL_LAMP
-            lower.contains("couch") || lower.contains("sofa") -> LampType.COUCH_LIGHT
-            lower.contains("kitchen") -> LampType.KITCHEN_LAMP
-            else -> LampType.CUSTOM
-        }
     }
 
     // --- Cloud sync data accessors ---

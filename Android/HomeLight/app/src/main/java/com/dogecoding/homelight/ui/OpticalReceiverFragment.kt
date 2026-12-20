@@ -24,13 +24,13 @@ import com.dogecoding.homelight.R
 import com.dogecoding.homelight.cloud.HomeLightCloudViewModel
 import com.dogecoding.homelight.data.HomeLightRepository
 import com.dogecoding.homelight.databinding.ViewOpticalCaptureCardBinding
-import com.dogecoding.homelight.protocol.CapturedOdometryDump
+import com.dogecoding.homelight.protocol.CapturedInstallationReport
 import kotlinx.coroutines.launch
 
 /**
- * HomeLight optical odometry scanner screen built on top of [OpticalScannerFragment].
+ * HomeLight optical installation report scanner screen built on top of [OpticalScannerFragment].
  *
- * Adds HomeLight-specific odometry decoding, lamp matching/cloud sync, new-lamp onboarding dialog,
+ * Adds HomeLight-specific report decoding, lamp matching/cloud sync, new-lamp onboarding dialog,
  * capture summary card, and the `SIM` demo scan action.
  */
 class OpticalReceiverFragment : OpticalScannerFragment() {
@@ -150,11 +150,11 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
         packet: CapturedOpticalPacket,
         captureSequence: Long,
     ) {
-        val dump = receiverViewModel.onOpticalPacketCaptured(packet, captureSequence)
-        lampsViewModel.saveScannedOpticalPacket(dump) { resolved ->
+        val report = receiverViewModel.onOpticalPacketCaptured(packet, captureSequence)
+        lampsViewModel.saveScannedOpticalPacket(report) { resolved ->
             receiverViewModel.setResolvedCapture(captureSequence, resolved)
             cloudViewModel.syncImmediately(silent = true)
-            presentNewLampDialogIfNeeded(dump, resolved)
+            presentNewLampDialogIfNeeded(report, resolved)
         }
     }
 
@@ -165,20 +165,20 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
 
     private fun onSimulateScanClicked() {
         triggerCaptureHaptic()
-        lampsViewModel.simulateOpticalScan { dump, resolved ->
-            receiverViewModel.showSimulatedCapture(dump, resolved)
+        lampsViewModel.simulateOpticalScan { report, resolved ->
+            receiverViewModel.showSimulatedCapture(report, resolved)
             cloudViewModel.syncImmediately(silent = true)
-            presentNewLampDialogIfNeeded(dump, resolved)
+            presentNewLampDialogIfNeeded(report, resolved)
         }
     }
 
     private fun renderCaptureState(captureState: ReceiverCaptureUiState) {
         val cardBinding = captureCardBinding ?: return
-        val dump = captureState.lastCapturedDump
-        if (dump != null && captureState.isCardVisible) {
-            OpticalCaptureFormatter.renderCaptureCard(
+        val report = captureState.lastCapturedReport
+        if (report != null && captureState.isCardVisible) {
+            OpticalReportFormatter.renderCaptureCard(
                 binding = cardBinding,
-                dump = dump,
+                report = report,
                 resolved = captureState.lastResolvedCapture,
                 isCloudConnected = cloudViewModel.isCloudConnected(),
             )
@@ -189,7 +189,7 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
     }
 
     private fun presentNewLampDialogIfNeeded(
-        dump: CapturedOdometryDump,
+        report: CapturedInstallationReport,
         resolved: HomeLightRepository.ResolvedOpticalCapture,
     ) {
         if (!isAdded || resolved.matchKind != HomeLightRepository.LampMatchKind.CREATED_NEW) return
@@ -198,8 +198,8 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
             setScanningPaused(true)
             NewLampDiscoveredDialogFragment.newInstance(
                 lamp = resolved.lamp,
-                metaLine = OpticalCaptureFormatter.formatMetaLine(dump),
-                packetSummary = OpticalCaptureFormatter.formatCaptureSummary(dump),
+                metaLine = OpticalReportFormatter.formatMetaLine(report),
+                packetSummary = OpticalReportFormatter.formatCaptureSummary(report),
             ).show(childFragmentManager, NewLampDiscoveredDialogFragment.TAG)
         }
     }

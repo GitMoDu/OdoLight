@@ -8,16 +8,19 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class InstallationOdometryCodecTest {
+class InstallationReportCodecTest {
 
     @Test
-    fun cfsDocumentOdometryRoundTrip() {
-        val payload = HomeLightCfsOdometryEncoder.encodeCfsOdometry(
+    fun cfsDocumentInstallationReportRoundTrip() {
+        val payload = HomeLightCfsReportEncoder.encodeCfsReport(
             installationId = 0xDE000001L,
             installationName = "Living Room Lamp",
             bootCounter = 42uL,
             upTimeSeconds = 86_400uL,
             startDate = TextDate(2026, 11, 1),
+            fixture = LampFixtureEnum.LED_STRIP_OR_TAPE,
+            layout = LampLayoutEnum.SINGLE,
+            placeContext = PlaceContextEnum.LIVING_ROOM,
             activeSeconds = 12_000uL,
             presenceCount = 35uL,
         )
@@ -29,31 +32,21 @@ class InstallationOdometryCodecTest {
             capturedAtEpochMs = 1_700_000_000_000L,
         )
 
-        val dump = CapturedOdometryDump.fromOpticalPacket(packet)
-        assertTrue(dump.isValidPacket)
-        assertTrue(dump.hasRecord)
-        assertNotNull(dump.cfsDocument)
-        assertEquals(0xDE000001L, dump.metadata?.installationId)
-        assertEquals("Living Room Lamp", dump.metadata?.installationName)
-        assertEquals(42uL, dump.base?.bootCounter)
-        assertEquals(86_400uL, dump.base?.upTimeSeconds)
-        assertEquals(2026, dump.base?.startDate?.year)
+        val report = CapturedInstallationReport.fromOpticalPacket(packet)
+        assertTrue(report.isValidPacket)
+        assertTrue(report.hasRecord)
+        assertNotNull(report.cfsDocument)
+        assertEquals(0xDE000001L, report.metadata?.installationId)
+        assertEquals("Living Room Lamp", report.metadata?.installationName)
+        assertEquals(LampFixtureEnum.LED_STRIP_OR_TAPE, report.metadata?.fixture)
+        assertEquals(LampLayoutEnum.SINGLE, report.metadata?.layout)
+        assertEquals(PlaceContextEnum.LIVING_ROOM, report.metadata?.placeContext)
+        assertEquals(42uL, report.base?.bootCounter)
+        assertEquals(86_400uL, report.base?.upTimeSeconds)
+        assertEquals(2026, report.base?.startDate?.year)
 
-        val decodedMetrics = InstallationOdometryCodec.decode(0, payload)
+        val decodedMetrics = InstallationReportCodec.decode(0, payload)
         assertTrue(decodedMetrics is DecodedInstallationMetrics.CfsDocumentMetrics)
-    }
-
-    @Test
-    fun hallLampFormatV1MetricsRoundTrip() {
-        val original = DecodedInstallationMetrics.HallLampMetrics(
-            activeSeconds = 123_456uL,
-            presenceDetectionCount = 789uL,
-        )
-        val encoded = InstallationOdometryCodec.encode(original)
-        assertEquals(DecodedInstallationMetrics.HallLampMetrics.BYTE_SIZE, encoded.size)
-
-        val decoded = InstallationOdometryCodec.decode(OpticalRecordFormats.HALL_LAMP_V1, encoded)
-        assertEquals(original, decoded)
     }
 
     @Test

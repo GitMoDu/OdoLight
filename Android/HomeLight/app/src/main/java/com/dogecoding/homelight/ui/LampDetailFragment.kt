@@ -169,6 +169,9 @@ class LampDetailFragment : Fragment() {
             accentColorHex = lamp.accentColorHex,
             iconStorage = lampsViewModel.iconStorage,
             scope = viewLifecycleOwner.lifecycleScope,
+            fixture = lamp.resolvedFixture(),
+            placeContext = lamp.resolvedPlaceContext(),
+            layout = lamp.resolvedLayout(),
         )
 
         capturesAdapter.lampType = lampType

@@ -5,25 +5,25 @@ import androidx.core.content.ContextCompat
 import com.dogecoding.homelight.R
 import com.dogecoding.homelight.data.HomeLightRepository
 import com.dogecoding.homelight.databinding.ViewOpticalCaptureCardBinding
-import com.dogecoding.homelight.protocol.CapturedOdometryDump
+import com.dogecoding.homelight.protocol.CapturedInstallationReport
 import com.dogecoding.homelight.protocol.DecodedInstallationMetrics
-import com.dogecoding.homelight.protocol.InstallationOdometryCodec
+import com.dogecoding.homelight.protocol.InstallationReportCodec
 import com.dogecoding.homelight.protocol.OpticalRecordFormats
 import com.dogecoding.homelight.protocol.formatDurationSeconds
 
 /**
- * Formats decoded [CapturedOdometryDump] summaries and renders the HomeLight lamp capture card.
+ * Formats decoded [CapturedInstallationReport] summaries and renders the HomeLight lamp capture card.
  */
-internal object OpticalCaptureFormatter {
+internal object OpticalReportFormatter {
 
     fun renderCaptureCard(
         binding: ViewOpticalCaptureCardBinding,
-        dump: CapturedOdometryDump,
+        report: CapturedInstallationReport,
         resolved: HomeLightRepository.ResolvedOpticalCapture?,
         isCloudConnected: Boolean,
     ) {
         val ctx = binding.root.context
-        val meta = dump.metadata
+        val meta = report.metadata
 
         binding.cardCaptureSummary.visibility = View.VISIBLE
 
@@ -47,45 +47,45 @@ internal object OpticalCaptureFormatter {
         binding.tvCaptureMatchBadge.text = matchLabel
         binding.tvCaptureMatchBadge.setTextColor(ContextCompat.getColor(ctx, matchColorRes))
 
-        binding.tvCaptureMetaLine.text = formatMetaLine(dump)
+        binding.tvCaptureMetaLine.text = formatMetaLine(report)
         binding.tvCaptureDeviceError.visibility = View.GONE
 
-        binding.tvCaptureResultBody.text = formatCaptureSummary(dump)
+        binding.tvCaptureResultBody.text = formatCaptureSummary(report)
         binding.btnOpenDetectedLamp.isEnabled = resolved != null
     }
 
-    fun formatMetaLine(dump: CapturedOdometryDump): String = buildString {
-        val meta = dump.metadata
+    fun formatMetaLine(report: CapturedInstallationReport): String = buildString {
+        val meta = report.metadata
         if (meta != null) {
             append("ID ${meta.installationIdHex} • Format ${OpticalRecordFormats.formatHex(meta.recordFormat)}")
         } else {
             append("Raw optical packet")
         }
-        append(if (dump.linkCrcValid) " • CRC OK" else " • CRC WARN")
+        append(if (report.linkCrcValid) " • CRC OK" else " • CRC WARN")
     }
 
-    fun formatCaptureSummary(dump: CapturedOdometryDump): String = buildString {
-        val base = dump.base
-        val recordFormat = dump.metadata?.recordFormat ?: 0
-        val cfsDoc = dump.cfsDocument
+    fun formatCaptureSummary(report: CapturedInstallationReport): String = buildString {
+        val base = report.base
+        val recordFormat = report.metadata?.recordFormat ?: 0
+        val cfsDoc = report.cfsDocument
 
         if (base != null) {
             append("Up ${formatDurationSeconds(base.upTimeSeconds)} • ${base.bootCounter} boots")
-            dump.header?.let { append(" • v${it.version}") }
+            report.header?.let { append(" • v${it.version}") }
             if (base.startDate.year > 0) {
                 append("\nStart: ${base.startDate.toIsoString()}")
             }
-            append(if (dump.recordChecksumValid) " • Record OK" else " • Record CRC WARN")
+            append(if (report.recordChecksumValid) " • Record OK" else " • Record CRC WARN")
         }
 
         if (cfsDoc != null) {
             if (base != null) append("\n\n")
-            append("--- CFS Document (v${cfsDoc.version}) ---\n")
+            append("--- CFS Installation Report (v${cfsDoc.version}) ---\n")
             append(cfsDoc.formatPretty())
-        } else if (dump.installationPayload.isNotEmpty()) {
-            when (val decoded = InstallationOdometryCodec.decode(recordFormat, dump.installationPayload)) {
+        } else if (report.installationPayload.isNotEmpty()) {
+            when (val decoded = InstallationReportCodec.decode(recordFormat, report.installationPayload)) {
                 is DecodedInstallationMetrics.CfsDocumentMetrics -> {
-                    append("\n--- CFS Document (v${decoded.document.version}) ---\n")
+                    append("\n--- CFS Installation Report (v${decoded.document.version}) ---\n")
                     append(decoded.document.formatPretty())
                 }
                 is DecodedInstallationMetrics.HallLampMetrics -> {
@@ -101,10 +101,13 @@ internal object OpticalCaptureFormatter {
                     append("\nInstallation payload: ${decoded.bytes.size} bytes")
                 }
             }
-        } else if (!dump.hasRecord) {
-            append("Valid envelope (no odometry record attached)")
+        } else if (!report.hasRecord) {
+            append("Valid envelope (no installation report attached)")
         } else {
-            append("Opaque record (${OpticalRecordFormats.formatHex(recordFormat)}): ${dump.installationPayload.size} bytes")
+            append("Opaque record (${OpticalRecordFormats.formatHex(recordFormat)}): ${report.installationPayload.size} bytes")
         }
     }
 }
+
+/** Migration typealias for smooth transition */
+internal typealias OpticalCaptureFormatter = OpticalReportFormatter

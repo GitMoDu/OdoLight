@@ -7,14 +7,16 @@ import androidx.core.content.ContextCompat
 import com.dogecoding.homelight.R
 import com.dogecoding.homelight.data.LampIconStorage
 import com.dogecoding.homelight.data.db.LampEntity
+import com.dogecoding.homelight.protocol.LampFixtureEnum
+import com.dogecoding.homelight.protocol.LampLayoutEnum
+import com.dogecoding.homelight.protocol.PlaceContextEnum
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * Lightweight, memory-cached loader for lamp icons (bundled demo vectors or user JPEG photos).
+ * Lightweight, memory-cached loader for lamp icons (bundled demo vectors, user photos,
+ * or self-describing dynamic layerable icons).
  */
 object LampIconLoader {
     private val bitmapCache = object : LruCache<String, Bitmap>(16) {}
@@ -25,6 +27,9 @@ object LampIconLoader {
         accentColorHex: Long,
         iconStorage: LampIconStorage,
         scope: CoroutineScope,
+        fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
+        placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+        layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
     ) {
         (imageView.getTag(R.id.iv_lamp_icon) as? Job)?.cancel()
         imageView.setTag(R.id.iv_lamp_icon, null)
@@ -59,6 +64,10 @@ object LampIconLoader {
                 bindBundledDrawable(imageView, R.drawable.demo_lamp)
             }
 
+            fixture != LampFixtureEnum.UNKNOWN || placeContext != PlaceContextEnum.UNSPECIFIED -> {
+                bindDynamicLampIcon(imageView, accentColorHex, fixture, placeContext, layout)
+            }
+
             else -> {
                 bindDefaultLampVector(imageView, accentColorHex)
             }
@@ -84,5 +93,25 @@ object LampIconLoader {
         imageView.scaleType = ImageView.ScaleType.FIT_CENTER
         imageView.setImageDrawable(ContextCompat.getDrawable(imageView.context, R.drawable.ic_lamp))
         imageView.setColorFilter(accentColorHex.toInt())
+    }
+
+    private fun bindDynamicLampIcon(
+        imageView: ImageView,
+        accentColorHex: Long,
+        fixture: LampFixtureEnum,
+        placeContext: PlaceContextEnum,
+        layout: LampLayoutEnum,
+    ) {
+        imageView.clearColorFilter()
+        imageView.scaleType = ImageView.ScaleType.FIT_CENTER
+        imageView.setPadding(0, 0, 0, 0)
+        val drawable = DynamicLampIconBuilder.buildDrawable(
+            context = imageView.context,
+            accentColor = accentColorHex.toInt(),
+            fixture = fixture,
+            placeContext = placeContext,
+            layout = layout,
+        )
+        imageView.setImageDrawable(drawable)
     }
 }

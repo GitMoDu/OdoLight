@@ -140,33 +140,19 @@
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/chip_type_hall"
+                android:id="@+id/chip_type_generic"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Hall Lamp" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_type_couch"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Couch Light" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_type_kitchen"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Kitchen Lamp" />
+                android:checked="true"
+                android:text="Generic Lamp" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chip_type_custom"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="Custom" />
+                android:text="Custom Lamp" />
         </com.google.android.material.chip.ChipGroup>
 
         <TextView

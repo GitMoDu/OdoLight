@@ -15,20 +15,10 @@ enum class LampType(
     val description: String,
     val defaultAccentHex: Long,
 ) {
-    HALL_LAMP(
-        displayName = "Hall Lamp",
-        description = "Presence-controlled single-strip lamp",
+    GENERIC_LAMP(
+        displayName = "Generic Lamp",
+        description = "Standard HomeLight smart lamp",
         defaultAccentHex = 0xFFFF8A50,
-    ),
-    COUCH_LIGHT(
-        displayName = "Couch Light",
-        description = "Dual-strip capacitive touch lamp",
-        defaultAccentHex = 0xFF9C7CFF,
-    ),
-    KITCHEN_LAMP(
-        displayName = "Kitchen Lamp",
-        description = "Under-cabinet neutral white lighting strip",
-        defaultAccentHex = 0xFF29B6F6,
     ),
     CUSTOM(
         displayName = "Custom Lamp",
@@ -38,7 +28,7 @@ enum class LampType(
 
     companion object {
         fun fromStoredName(raw: String?): LampType =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CUSTOM
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GENERIC_LAMP
     }
 }
 
@@ -113,14 +103,14 @@ object OpticalRecordFormats {
         "0x%04X".format(recordFormat and 0xFFFF)
 }
 
-object InstallationOdometryCodec {
+object InstallationReportCodec {
     /**
      * Decodes an installation payload by wire [recordFormat], attempting CFS document parsing first.
      */
     fun decode(recordFormat: Int, payload: ByteArray): DecodedInstallationMetrics {
         if (payload.isEmpty()) return DecodedInstallationMetrics.RawPayload(payload)
 
-        val cfsDoc = HomeLightCfsOdometryDecoder.decode(payload)
+        val cfsDoc = HomeLightCfsReportDecoder.decode(payload)
         if (cfsDoc != null) {
             return DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
         }
@@ -155,7 +145,7 @@ object InstallationOdometryCodec {
         if (byFormat !is DecodedInstallationMetrics.RawPayload) return byFormat
         if (payload.isEmpty()) return byFormat
 
-        val cfsDoc = HomeLightCfsOdometryDecoder.decode(payload)
+        val cfsDoc = HomeLightCfsReportDecoder.decode(payload)
         if (cfsDoc != null) {
             return DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
         }
@@ -165,24 +155,7 @@ object InstallationOdometryCodec {
         }
 
         return when (demoLampType) {
-            LampType.HALL_LAMP -> decode(OpticalRecordFormats.HALL_LAMP_V1, payload)
-
-            LampType.COUCH_LIGHT -> {
-                if (payload.size == DecodedInstallationMetrics.CouchLightMetrics.BYTE_SIZE) {
-                    val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-                    DecodedInstallationMetrics.CouchLightMetrics(
-                        buttonPressCount = buf.long.toULong(),
-                        offSeconds = buf.long.toULong(),
-                        coloredDimSeconds = buf.long.toULong(),
-                        coloredBrightSeconds = buf.long.toULong(),
-                        whiteLightingSeconds = buf.long.toULong(),
-                    )
-                } else {
-                    DecodedInstallationMetrics.RawPayload(payload)
-                }
-            }
-
-            LampType.KITCHEN_LAMP, LampType.CUSTOM -> {
+            LampType.GENERIC_LAMP, LampType.CUSTOM -> {
                 if (payload.size == DecodedInstallationMetrics.BaseLampMetrics.BYTE_SIZE) {
                     val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
                     DecodedInstallationMetrics.BaseLampMetrics(
@@ -198,7 +171,7 @@ object InstallationOdometryCodec {
 
     fun encode(metrics: DecodedInstallationMetrics): ByteArray = when (metrics) {
         is DecodedInstallationMetrics.CfsDocumentMetrics -> {
-            HomeLightCfsOdometryEncoder.encodeDocument(metrics.document)
+            HomeLightCfsReportEncoder.encodeDocument(metrics.document)
         }
 
         is DecodedInstallationMetrics.HallLampMetrics -> {
@@ -232,10 +205,13 @@ object InstallationOdometryCodec {
     }
 }
 
+/** Migration typealias for smooth transition */
+typealias InstallationOdometryCodec = InstallationReportCodec
+
 /**
- * Tools for building auto-descriptive CompactFieldStream (CFS) odometry documents for HomeLight lamps.
+ * Tools for building auto-descriptive CompactFieldStream (CFS) installation reports for HomeLight lamps.
  */
-object HomeLightCfsOdometryEncoder {
+object HomeLightCfsReportEncoder {
 
     @OptIn(ExperimentalUnsignedTypes::class)
     fun encodeDocument(document: CompactFieldStreamDocument): ByteArray {
@@ -283,12 +259,20 @@ object HomeLightCfsOdometryEncoder {
     }
 
     @OptIn(ExperimentalUnsignedTypes::class)
-    fun encodeCfsOdometry(
+    fun encodeCfsReport(
         installationId: Long?,
         installationName: String?,
         bootCounter: ULong,
         upTimeSeconds: ULong,
         startDate: TextDate? = null,
+        fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
+        layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
+        placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+        colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
+        powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
+        controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
+        physicalUi: PhysicalUiEnum = PhysicalUiEnum.NONE,
+        autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
         activeSeconds: ULong? = null,
         presenceCount: ULong? = null,
     ): ByteArray {
@@ -304,6 +288,45 @@ object HomeLightCfsOdometryEncoder {
             if (!installationName.isNullOrBlank()) {
                 encoder.writeText(installationName)
             }
+            encoder.endStructure()
+        }
+
+        // Hardware self-description structure
+        if (fixture != LampFixtureEnum.UNKNOWN || layout != LampLayoutEnum.SINGLE || placeContext != PlaceContextEnum.UNSPECIFIED) {
+            encoder.beginStructure(CfsConcept.HARDWARE)
+            encoder.writeUnsigned(CfsNumeric.INDEX, fixture.code.toULong())
+            encoder.writeUnsigned(CfsNumeric.FLAGS, layout.code.toULong())
+            encoder.writeUnsigned(CfsNumeric.CODE, placeContext.code.toULong())
+            encoder.endStructure()
+        }
+
+        if (colorCapability != ColorCapabilityEnum.UNKNOWN) {
+            encoder.beginStructure(CfsConcept.COLOR)
+            encoder.writeUnsigned(CfsNumeric.CODE, colorCapability.code.toULong())
+            encoder.endStructure()
+        }
+
+        if (powerLifecycle != PowerLifecycleEnum.UNKNOWN) {
+            encoder.beginStructure(CfsConcept.POWER)
+            encoder.writeUnsigned(CfsNumeric.STATUS, powerLifecycle.code.toULong())
+            encoder.endStructure()
+        }
+
+        if (controlMode != ControlModeEnum.MANUAL_ONLY) {
+            encoder.beginStructure(CfsConcept.MODE)
+            encoder.writeUnsigned(CfsNumeric.INDEX, controlMode.code.toULong())
+            encoder.endStructure()
+        }
+
+        if (physicalUi != PhysicalUiEnum.NONE) {
+            encoder.beginStructure(CfsConcept.BUTTON)
+            encoder.writeUnsigned(CfsNumeric.CODE, physicalUi.code.toULong())
+            encoder.endStructure()
+        }
+
+        if (autoSensor != AutoSensorEnum.NONE) {
+            encoder.beginStructure(CfsConcept.SENSOR)
+            encoder.writeUnsigned(CfsNumeric.CODE, autoSensor.code.toULong())
             encoder.endStructure()
         }
 
@@ -334,10 +357,13 @@ object HomeLightCfsOdometryEncoder {
     }
 }
 
+/** Migration typealias for smooth transition */
+typealias HomeLightCfsOdometryEncoder = HomeLightCfsReportEncoder
+
 /**
- * Decoder tools for parsing and extracting base metadata & fields from CFS odometry documents.
+ * Decoder tools for parsing and extracting base metadata & fields from CFS installation reports.
  */
-object HomeLightCfsOdometryDecoder {
+object HomeLightCfsReportDecoder {
 
     fun decode(bytes: ByteArray): CompactFieldStreamDocument? {
         if (bytes.isEmpty()) return null
@@ -354,6 +380,10 @@ object HomeLightCfsOdometryDecoder {
             ?: doc.findFirstStructure(CfsConcept.DEVICE)
             ?: doc.findFirstStructure(CfsConcept.ID)
 
+        val hwStruct = doc.findFirstStructure(CfsConcept.HARDWARE)
+            ?: doc.findFirstStructure(CfsConcept.CONFIG)
+            ?: instStruct
+
         val idVal = instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.UNSIGNED)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
@@ -363,7 +393,32 @@ object HomeLightCfsOdometryDecoder {
         val nameVal = instStruct?.findFirstText()?.text
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Text>().firstOrNull()?.text
 
-        if (idVal == null && nameVal.isNullOrBlank()) {
+        val fixtureVal = LampFixtureEnum.fromCode(
+            hwStruct?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt() ?: 0
+        )
+        val layoutVal = LampLayoutEnum.fromCode(
+            hwStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toInt() ?: 0
+        )
+        val placeVal = PlaceContextEnum.fromCode(
+            hwStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
+        )
+        val colorVal = ColorCapabilityEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.COLOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
+        )
+        val powerVal = PowerLifecycleEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toInt() ?: 0
+        )
+        val controlVal = ControlModeEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt() ?: 0
+        )
+        val uiVal = PhysicalUiEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.BUTTON)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
+        )
+        val sensorVal = AutoSensorEnum.fromCode(
+            doc.findFirstStructure(CfsConcept.SENSOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
+        )
+
+        if (idVal == null && nameVal.isNullOrBlank() && fixtureVal == LampFixtureEnum.UNKNOWN) {
             return null
         }
 
@@ -371,6 +426,14 @@ object HomeLightCfsOdometryDecoder {
             installationId = idVal?.toLong(),
             installationName = nameVal,
             recordFormat = OpticalRecordFormats.CFS_DOCUMENT_V1,
+            fixture = fixtureVal,
+            layout = layoutVal,
+            placeContext = placeVal,
+            colorCapability = colorVal,
+            powerLifecycle = powerVal,
+            controlMode = controlVal,
+            physicalUi = uiVal,
+            autoSensor = sensorVal,
         )
     }
 
@@ -413,6 +476,9 @@ object HomeLightCfsOdometryDecoder {
         )
     }
 }
+
+/** Migration typealias for smooth transition */
+typealias HomeLightCfsOdometryDecoder = HomeLightCfsReportDecoder
 
 fun formatDurationSeconds(totalSeconds: ULong): String {
     if (totalSeconds == 0uL) return "0s"

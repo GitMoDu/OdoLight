@@ -181,18 +181,14 @@ class LampEditorDialogFragment : DialogFragment() {
 
     private fun selectLampTypeChip(type: LampType) {
         val chipId = when (type) {
-            LampType.HALL_LAMP -> R.id.chip_type_hall
-            LampType.COUCH_LIGHT -> R.id.chip_type_couch
-            LampType.KITCHEN_LAMP -> R.id.chip_type_kitchen
+            LampType.GENERIC_LAMP -> R.id.chip_type_generic
             LampType.CUSTOM -> R.id.chip_type_custom
         }
         binding.chipGroupLampType.check(chipId)
     }
 
     private fun selectedLampType(): LampType = when (binding.chipGroupLampType.checkedChipId) {
-        R.id.chip_type_hall -> LampType.HALL_LAMP
-        R.id.chip_type_couch -> LampType.COUCH_LIGHT
-        R.id.chip_type_kitchen -> LampType.KITCHEN_LAMP
+        R.id.chip_type_generic -> LampType.GENERIC_LAMP
         else -> LampType.CUSTOM
     }
 

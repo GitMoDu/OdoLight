@@ -3,7 +3,7 @@ package com.dogecoding.homelight.ui
 import androidx.lifecycle.ViewModel
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.homelight.data.HomeLightRepository
-import com.dogecoding.homelight.protocol.CapturedOdometryDump
+import com.dogecoding.homelight.protocol.CapturedInstallationReport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,16 +11,18 @@ import kotlinx.coroutines.flow.update
 
 /**
  * HomeLight-specific capture card presentation state layered on top of
- * [com.dogecoding.android_embedded.inertia.components.optical_output.ui.OpticalScannerViewModel].
+ * [com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.ui.OpticalScannerViewModel].
  */
 data class ReceiverCaptureUiState(
     val captureSequence: Long = 0L,
-    val lastCapturedDump: CapturedOdometryDump? = null,
+    val lastCapturedReport: CapturedInstallationReport? = null,
     val lastResolvedCapture: HomeLightRepository.ResolvedOpticalCapture? = null,
     val captureCardDismissed: Boolean = false,
 ) {
+    val lastCapturedDump: CapturedInstallationReport? get() = lastCapturedReport
+
     val isCardVisible: Boolean
-        get() = lastCapturedDump != null && !captureCardDismissed
+        get() = lastCapturedReport != null && !captureCardDismissed
 }
 
 class ReceiverViewModel : ViewModel() {
@@ -31,15 +33,15 @@ class ReceiverViewModel : ViewModel() {
     fun onOpticalPacketCaptured(
         packet: CapturedOpticalPacket,
         captureSequence: Long,
-    ): CapturedOdometryDump {
-        val dump = CapturedOdometryDump.fromOpticalPacket(packet)
+    ): CapturedInstallationReport {
+        val report = CapturedInstallationReport.fromOpticalPacket(packet)
         _captureState.value = ReceiverCaptureUiState(
             captureSequence = captureSequence,
-            lastCapturedDump = dump,
+            lastCapturedReport = report,
             lastResolvedCapture = null,
             captureCardDismissed = false,
         )
-        return dump
+        return report
     }
 
     fun setResolvedCapture(
@@ -56,13 +58,13 @@ class ReceiverViewModel : ViewModel() {
     }
 
     fun showSimulatedCapture(
-        dump: CapturedOdometryDump,
+        report: CapturedInstallationReport,
         resolved: HomeLightRepository.ResolvedOpticalCapture,
     ) {
         _captureState.update { state ->
             state.copy(
                 captureSequence = -1L,
-                lastCapturedDump = dump,
+                lastCapturedReport = report,
                 lastResolvedCapture = resolved,
                 captureCardDismissed = false,
             )

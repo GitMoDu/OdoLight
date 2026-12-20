@@ -152,6 +152,9 @@ class NewLampDiscoveredDialogFragment : DialogFragment() {
                     accentColorHex = lamp.accentColorHex,
                     iconStorage = lampsViewModel.iconStorage,
                     scope = lifecycleScope,
+                    fixture = lamp.resolvedFixture(),
+                    placeContext = lamp.resolvedPlaceContext(),
+                    layout = lamp.resolvedLayout(),
                 )
 
                 val hasPhoto = lamp.localIconFileName() != null

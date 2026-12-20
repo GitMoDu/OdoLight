@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LampEntity::class,
         OdometryCaptureEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class HomeLightDatabase : RoomDatabase() {
@@ -39,6 +39,14 @@ abstract class HomeLightDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE lamps ADD COLUMN fixtureName TEXT NOT NULL DEFAULT 'UNKNOWN'")
+                db.execSQL("ALTER TABLE lamps ADD COLUMN layoutName TEXT NOT NULL DEFAULT 'SINGLE'")
+                db.execSQL("ALTER TABLE lamps ADD COLUMN placeContextName TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
+            }
+        }
+
         fun getInstance(context: Context): HomeLightDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -46,7 +54,7 @@ abstract class HomeLightDatabase : RoomDatabase() {
                     HomeLightDatabase::class.java,
                     "homelight.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

@@ -6,24 +6,32 @@ import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.
 import com.dogecoding.android_embedded.inertia.components.storage.versioned_record.VersionedRecordHeader
 
 /**
- * Optical report metadata extracted from a HomeLight optical packet or CompactFieldStream document.
+ * Self-contained installation report metadata extracted from a HomeLight optical packet or CFS document.
  */
 data class HomeLightOpticalMetadata(
     val installationId: Long?,
     val installationName: String?,
     val recordFormat: Int = 0,
+    val fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
+    val layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
+    val placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+    val colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
+    val powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
+    val controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
+    val physicalUi: PhysicalUiEnum = PhysicalUiEnum.NONE,
+    val autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
 ) {
     val installationIdHex: String
         get() = "0x%08X".format((installationId ?: 0L) and 0xFFFF_FFFFL)
 }
 
 /**
- * Decoded HomeLight optical odometry dump derived from a generic Layer 1 [CapturedOpticalPacket].
+ * Decoded HomeLight unified self-contained Installation Report derived from a Layer 1 [CapturedOpticalPacket].
  *
  * Supports both auto-descriptive CompactFieldStream (CFS) v1 documents ([cfsDocument]) and
  * legacy binary records ([base], [installationPayload]).
  */
-data class CapturedOdometryDump(
+data class CapturedInstallationReport(
     val rawBytes: ByteArray,
     val metadata: HomeLightOpticalMetadata? = null,
     val header: VersionedRecordHeader? = null,
@@ -44,7 +52,7 @@ data class CapturedOdometryDump(
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is CapturedOdometryDump) return false
+        if (other !is CapturedInstallationReport) return false
         return rawBytes.contentEquals(other.rawBytes) &&
             metadata == other.metadata &&
             header == other.header &&
@@ -75,18 +83,18 @@ data class CapturedOdometryDump(
 
     companion object {
         /**
-         * Decodes a generic Layer 1 [CapturedOpticalPacket] into a HomeLight [CapturedOdometryDump].
+         * Decodes a generic Layer 1 [CapturedOpticalPacket] into a HomeLight [CapturedInstallationReport].
          *
          * First attempts auto-descriptive CompactFieldStream (CFS) document parsing. If the payload
          * is a valid CFS document, extracts metadata, base fields, and tree representation automatically.
          * Otherwise, keeps raw payload bytes opaque.
          */
-        fun fromOpticalPacket(packet: CapturedOpticalPacket): CapturedOpticalPacketDumpResult {
-            val cfsDoc = HomeLightCfsOdometryDecoder.decode(packet.payloadBytes)
+        fun fromOpticalPacket(packet: CapturedOpticalPacket): CapturedInstallationReport {
+            val cfsDoc = HomeLightCfsReportDecoder.decode(packet.payloadBytes)
             if (cfsDoc != null) {
-                val extractedMeta = HomeLightCfsOdometryDecoder.extractMetadata(cfsDoc)
-                val extractedBase = HomeLightCfsOdometryDecoder.extractBase(cfsDoc)
-                return CapturedOdometryDump(
+                val extractedMeta = HomeLightCfsReportDecoder.extractMetadata(cfsDoc)
+                val extractedBase = HomeLightCfsReportDecoder.extractBase(cfsDoc)
+                return CapturedInstallationReport(
                     rawBytes = packet.rawFrameBytes,
                     metadata = extractedMeta,
                     header = null,
@@ -101,7 +109,7 @@ data class CapturedOdometryDump(
                 )
             }
 
-            return CapturedOdometryDump(
+            return CapturedInstallationReport(
                 rawBytes = packet.rawFrameBytes,
                 metadata = null,
                 header = null,
@@ -118,4 +126,5 @@ data class CapturedOdometryDump(
     }
 }
 
-typealias CapturedOpticalPacketDumpResult = CapturedOdometryDump
+/** Migration typealias for smooth transition */
+typealias CapturedOdometryDump = CapturedInstallationReport

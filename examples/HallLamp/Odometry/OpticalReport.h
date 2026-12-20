@@ -1,6 +1,7 @@
 #ifndef _HALL_LAMP_ODOMETRY_OPTICAL_REPORT_h_
 #define _HALL_LAMP_ODOMETRY_OPTICAL_REPORT_h_
 
+#include <HomeLight.h>
 #include <InertiaModel.h>
 #include <IntegerRay.h>
 #include "Journal.h"

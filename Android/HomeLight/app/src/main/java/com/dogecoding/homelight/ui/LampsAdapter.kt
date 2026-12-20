@@ -47,6 +47,9 @@ class LampsAdapter(
                 accentColorHex = lamp.accentColorHex,
                 iconStorage = iconStorage,
                 scope = scope,
+                fixture = lamp.resolvedFixture(),
+                placeContext = lamp.resolvedPlaceContext(),
+                layout = lamp.resolvedLayout(),
             )
 
             binding.tvLampName.text = lamp.name

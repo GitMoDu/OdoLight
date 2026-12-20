@@ -2,8 +2,11 @@ package com.dogecoding.homelight.data.db
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import com.dogecoding.homelight.protocol.LampType
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
+import com.dogecoding.homelight.protocol.LampFixtureEnum
+import com.dogecoding.homelight.protocol.LampLayoutEnum
+import com.dogecoding.homelight.protocol.LampType
+import com.dogecoding.homelight.protocol.PlaceContextEnum
 
 @Entity(tableName = "lamps")
 data class LampEntity(
@@ -21,8 +24,14 @@ data class LampEntity(
     val notes: String = "",
     val preferredBlobLayout: String = BlobLayoutPreset.HORIZONTAL_STRIP.name,
     /**
+     * Self-describing hardware attributes for dynamic layerable icon rendering.
+     */
+    val fixtureName: String = LampFixtureEnum.UNKNOWN.name,
+    val layoutName: String = LampLayoutEnum.SINGLE.name,
+    val placeContextName: String = PlaceContextEnum.UNSPECIFIED.name,
+    /**
      * Icon reference:
-     * - `null`: default vector lamp icon
+     * - `null`: default dynamic layerable lamp icon
      * - `"bundled:demo_lamp"`: shipped demo artwork
      * - `"file:<filename>.jpg"`: user-selected or camera-captured photo stored in `filesDir/lamp_icons/`
      */
@@ -41,6 +50,12 @@ data class LampEntity(
     val historyClearedAtEpochMs: Long = 0L,
 ) {
     fun resolvedLampType(): LampType = LampType.fromStoredName(lampType)
+
+    fun resolvedFixture(): LampFixtureEnum = LampFixtureEnum.fromStoredName(fixtureName)
+
+    fun resolvedLayout(): LampLayoutEnum = LampLayoutEnum.fromStoredName(layoutName)
+
+    fun resolvedPlaceContext(): PlaceContextEnum = PlaceContextEnum.fromStoredName(placeContextName)
 
     fun resolvedBlobLayout(): BlobLayoutPreset =
         BlobLayoutPreset.entries.firstOrNull { it.name.equals(preferredBlobLayout, ignoreCase = true) }
