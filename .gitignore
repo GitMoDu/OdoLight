@@ -2,3 +2,6 @@ HallLamp/__vm/
 HallLamp/.vs/
 *.vcxproj
 HallLamp/HallLamp.vcxproj.filters
+.idea/
+obj/
+session-state/
