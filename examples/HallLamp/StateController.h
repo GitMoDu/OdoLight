@@ -5,7 +5,8 @@
 #include "Model.h"
 #include "Odometry.h"
 #if !HALL_LAMP_STARTUP_BENCHMARK
-#include "Odometry/OpticalReport.h"
+#include <OdoLightOpticalRayDrawer.h>
+#include "Odometry/Report.h"
 #endif
 
 // After odometry initialization, optical output precedes Boot unless the startup benchmark is enabled.
@@ -27,7 +28,14 @@ private:
 	IntegerRay::IRayDrawer& NormalDrawer;
 	Device::Strip::TransportDriverType& Transport;
 #if !HALL_LAMP_STARTUP_BENCHMARK
-	HallLamp::Odometry::OpticalReport::Drawer OpticalDrawer{
+	using OpticalDrawerType = OdoLight::OpticalRayDrawer<
+		Device::Optical::BlobLeds,
+		HallLamp::Odometry::Report::MaxPayloadBytes,
+		Device::Optical::GapLeds,
+		Device::Optical::LaneCount>;
+	using OpticalErrorEnum = OpticalDrawerType::ErrorEnum;
+
+	OpticalDrawerType OpticalDrawer{
 		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness),
 		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::LowBrightness, Device::Optical::LowBrightness, Device::Optical::LowBrightness)};
 	HallLamp::Odometry::Record Snapshot{};
@@ -60,7 +68,7 @@ public:
 		, Transport(transport)
 	{
 #if !HALL_LAMP_STARTUP_BENCHMARK
-		static_assert(HallLamp::Odometry::OpticalReport::Drawer::RequiredLedCount <= Device::Strip::BufferLedCount,
+		static_assert(OpticalDrawerType::RequiredLedCount <= Device::Strip::BufferLedCount,
 			"Optical layout exceeds the compact buffer.");
 		static_assert(Device::Optical::BootTransmissionCount > 0, "At least one odometry report is required.");
 		static_assert(Device::Odometry::MissedMicrosecondsPerFrame != 0,
@@ -85,7 +93,7 @@ public:
 	}
 
 #if !HALL_LAMP_STARTUP_BENCHMARK
-	Inertia::Components::OpticalOutput::ErrorEnum GetOpticalError() const { return OpticalDrawer.GetLastError(); }
+	OpticalErrorEnum GetOpticalError() const { return OpticalDrawer.GetLastError(); }
 #endif
 
 	virtual bool Callback() final
@@ -136,8 +144,7 @@ private:
 			break;
 #else
 			Snapshot = OdometryManager.GetCurrentRecord();
-			if (HallLamp::Odometry::OpticalReport::Start(OpticalDrawer, Snapshot)
-				== Inertia::Components::OpticalOutput::ErrorEnum::None)
+			if (StartOpticalReport() == OpticalErrorEnum::None)
 			{
 				Transport.SetRepeating(false);
 				Engine.SetTargetPeriod(Device::Optical::TargetPeriodMicros);
@@ -159,10 +166,9 @@ private:
 			break;
 		case HallLamp::LampStateEnum::WaitingForBlackFrame:
 			if (Clock.GetFrameCount() == BlackFrameCount) break;
-			if (OpticalDrawer.GetLastError() != Inertia::Components::OpticalOutput::ErrorEnum::None
+			if (OpticalDrawer.GetLastError() != OpticalErrorEnum::None
 				|| ++CompletedTransmissions == Device::Optical::BootTransmissionCount
-				|| HallLamp::Odometry::OpticalReport::Start(OpticalDrawer, Snapshot)
-					!= Inertia::Components::OpticalOutput::ErrorEnum::None)
+				|| StartOpticalReport() != OpticalErrorEnum::None)
 			{
 				BeginLighting(timestamp);
 			}
@@ -218,6 +224,22 @@ private:
 			break;
 		}
 	}
+
+#if !HALL_LAMP_STARTUP_BENCHMARK
+#if defined(ARDUINO_ARCH_AVR)
+	__attribute__((noinline))
+#endif
+	OpticalErrorEnum StartOpticalReport()
+	{
+		uint8_t payload[HallLamp::Odometry::Report::MaxPayloadBytes];
+		size_t reportSize = 0;
+		if (!HallLamp::Odometry::Report::Build(payload, sizeof(payload), reportSize, Snapshot))
+		{
+			return OpticalErrorEnum::InvalidPayload;
+		}
+		return OpticalDrawer.Start(payload, static_cast<uint16_t>(reportSize));
+	}
+#endif
 
 	void BeginLighting(const uint32_t timestamp)
 	{

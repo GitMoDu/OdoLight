@@ -76,10 +76,14 @@ namespace Device
 		static constexpr uint32_t TargetPeriodMicros = 16667;
 	}
 
+	namespace Installation
+	{
+		static constexpr uint32_t Id = 0x48414C31UL; // HAL1; assign a different ID for another lamp.
+		static constexpr char Name[] = "HallLamp";
+	}
+
 	namespace Optical
 	{
-		static constexpr uint32_t InstallationId = 0x48414C31UL; // HAL1; assign a different ID for another lamp.
-		static constexpr char Name[] = "HallLamp";
 		static constexpr uint16_t HighBrightness = 20;
 		static constexpr uint16_t LowBrightness = 5;
 		static_assert(LowBrightness > 0 && LowBrightness < HighBrightness && HighBrightness <= 255,

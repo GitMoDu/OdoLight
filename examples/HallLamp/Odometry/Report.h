@@ -1,0 +1,48 @@
+#ifndef _HALL_LAMP_ODOMETRY_REPORT_h_
+#define _HALL_LAMP_ODOMETRY_REPORT_h_
+
+#include <OdoLight.h>
+#include "Model.h"
+
+namespace HallLamp
+{
+	namespace Odometry
+	{
+		/**
+		 * Transport-agnostic builder for HallLamp's OdoLight Installation Report (CFS v1).
+		 * The encoded byte buffer can be sent over any transport (Optical, Serial, BLE, etc.).
+		 */
+		struct Report
+		{
+			static constexpr uint16_t MaxPayloadBytes = 128;
+
+#if defined(ARDUINO_ARCH_AVR)
+			__attribute__((noinline))
+#endif
+			static bool Build(uint8_t* buffer, const size_t capacity, size_t& outSize, const Record& record)
+			{
+				OdoLight::InstallationReport::Metadata meta{};
+				meta.InstallationId = Device::Installation::Id;
+				meta.InstallationName = Device::Installation::Name;
+				meta.Fixture = OdoLight::LampFixtureEnum::LedStripOrTape;
+				meta.Layout = OdoLight::LampLayoutEnum::Single;
+				meta.PlaceContext = OdoLight::PlaceContextEnum::HallwayOrCorridor;
+				meta.ColorCapability = OdoLight::ColorCapabilityEnum::Rgbw;
+				meta.PowerLifecycle = OdoLight::PowerLifecycleEnum::AlwaysPowered;
+				meta.ControlMode = OdoLight::ControlModeEnum::ManualAndAutomatic;
+				meta.AutoSensor = OdoLight::AutoSensorEnum::Pir;
+
+				OdoLight::InstallationReport::Odometry odo{};
+				odo.BootCounter = record.Base.BootCounter;
+				odo.UpTimeSeconds = record.Base.UpTimeSeconds;
+				odo.StartYear = Device::Storage::OdometryStartDate.Year;
+				odo.StartMonth = Device::Storage::OdometryStartDate.Month;
+				odo.StartDay = Device::Storage::OdometryStartDate.Day;
+
+				return OdoLight::InstallationReport::BuildReport(buffer, capacity, outSize, meta, odo);
+			}
+		};
+	}
+}
+
+#endif

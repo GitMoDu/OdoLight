@@ -1,6 +1,6 @@
 # HallLamp
 
-HallLamp is a presence-controlled, single-strip HomeLight installation built with IntegerRay, using an ATmega328P AVR, in Arduino Pro Micro form factor.
+HallLamp is a presence-controlled, single-strip OdoLight installation built with IntegerRay, using an ATmega328P AVR, in Arduino Pro Micro form factor.
 The lamp transitions between idle and active lighting, with a rotating sine-shaped color overlay in idle.
 
 ## Hardware and wiring
@@ -29,7 +29,7 @@ The input is polled every 4 ms and must remain changed for 50 ms to be accepted.
 
 ## Compact repeating framebuffer
 
-`Device::Strip::LedCount` remains the physical strip length (143). `LedSkipCount = 3` and `LedEndSkipCount = 0` leave **140 lit pixels**, LEDs **3-142** inclusive. `PatternRepeatCount = 5` derives `PatternLedCount = 28`; a compile-time check rejects layouts that would leave a partial tile. `BufferLedCount = 31` stores three prefix pixels and one tile. The unchanged IntegerRay engine draws only those 31 HDR pixels and converts RGBW output in place. The HomeLight `Drivers\Avr\RepeatingBitBangTransport.h` reuses Inertia's existing byte sender, sends the prefix once, then repeats five complete tiles through the physical end. Prefix black pixels do not repeat as gaps between tiles. The tiles cover LEDs 3-30, 31-58, 59-86, 87-114 and 115-142.
+`Device::Strip::LedCount` remains the physical strip length (143). `LedSkipCount = 3` and `LedEndSkipCount = 0` leave **140 lit pixels**, LEDs **3-142** inclusive. `PatternRepeatCount = 5` derives `PatternLedCount = 28`; a compile-time check rejects layouts that would leave a partial tile. `BufferLedCount = 31` stores three prefix pixels and one tile. The unchanged IntegerRay engine draws only those 31 HDR pixels and converts RGBW output in place. The OdoLight `Drivers\Avr\RepeatingBitBangTransport.h` reuses Inertia's existing byte sender, sends the prefix once, then repeats five complete tiles through the physical end. Prefix black pixels do not repeat as gaps between tiles. The tiles cover LEDs 3-30, 31-58, 59-86, 87-114 and 115-142.
 
 The HDR framebuffer falls from **858 to 186 bytes** (672 bytes saved), with no full-strip RGBW buffer or heap allocation. A 16 MHz Uno build with the startup benchmark disabled uses **1,291 bytes static SRAM**, leaving **757 bytes** for stack/runtime use; flash is **25,322 bytes**. Earlier full-buffer firmware used 1,877 bytes static SRAM; those builds also differ in animation and timing code. Exact totals depend on compiler and features. This is not a measured worst-case stack margin. The transport depends on Inertia's internal `Detail::SendArrayMask`; recompile and recheck wire timing when upgrading Inertia.
 
@@ -76,12 +76,11 @@ ATmega328P **Timer1** is temporarily used in free-running mode at `F_CPU/64` (4-
 - `LampStripAnimator.h` — uniform base-color animation and animation progress tracking.
 - `RotatingSegmentAnimator.h` — sine-shaped rotating overlay and its blend animation.
 - `LayeredRayDrawer.h` — draws the base layer before the overlay.
-- `StateController.h` — presence-signal filtering and lamp-state transitions.
+- `StateController.h` — presence-signal filtering, lamp-state transitions, and boot transmission via `OdoLight::OpticalRayDrawer`.
 - `Odometry/Model.h` — HallLamp metrics, record codec, and odometry configuration.
 - `Odometry/Journal.h` — EEPROM journal layout, storage, and manager types.
 - `Odometry/InstallationManager.h` — collects active time and presence detections.
-- `Odometry/OpticalRecord.h` — serializes the HallLamp-specific odometry record.
-- `Odometry/OpticalReport.h` — builds the HomeLight report payload and starts the generic IntegerRay optical drawer.
+- `Odometry/Report.h` — transport-agnostic builder for HallLamp's OdoLight CFS v1 installation report.
 - `Odometry.h` — umbrella header for the HallLamp odometry components.
 - `HallLamp.ino` — driver and ray-engine setup, animator wiring, and scheduler loop.
 
@@ -93,7 +92,7 @@ Only an entirely erased reserved region (all `0xFF`) may initialize new counters
 
 For a schema upgrade, retain the exact previous storage structs/codecs, increment the format version, implement each historical codec's `NextCodec` and `MigrateToNext(source, destination)`, and register every consecutive version in the `EepromStore` alias after the fixed key. Preserve the base date/counters explicitly and initialize new fields deliberately. Migration only decodes into RAM; the normal boot save commits the current version to the next slot, retaining the old snapshot until the new commit succeeds. Native structs are an AVR ABI format, not a cross-architecture wire format; changing compiler layout or CPU architecture also needs an explicit conversion.
 
-Use `Inertia`'s `Examples/Testing/UnitTesting/Odometry/OdometryCompatibilityTests` at 115200 baud for RAM-only compatibility and every-byte power-cut checks. Its v1/v2/v3 schemas are synthetic fixtures, not claimed production legacy. The Inertia library must be updated alongside HomeLight. Error values 0-3 retain their meanings; new failures are 4 `LoadFailed`, 5 `UnsupportedVersion`, 6 `InvalidRecord`, and 7 `MigrationFailed`. Error recovery must be explicit; no automatic erase or destructive test runs on the installation.
+Use `Inertia`'s `Examples/Testing/UnitTesting/Odometry/OdometryCompatibilityTests` at 115200 baud for RAM-only compatibility and every-byte power-cut checks. Its v1/v2/v3 schemas are synthetic fixtures, not claimed production legacy. The Inertia library must be updated alongside OdoLight. Error values 0-3 retain their meanings; new failures are 4 `LoadFailed`, 5 `UnsupportedVersion`, 6 `InvalidRecord`, and 7 `MigrationFailed`. Error recovery must be explicit; no automatic erase or destructive test runs on the installation.
 
 ## Compensated time source
 
@@ -115,7 +114,7 @@ For other uses, construct `CompensatedClock` or `FrameCompensatedClock` with a s
 
 When `HALL_LAMP_STARTUP_BENCHMARK=0`, optical odometry is part of the controller's normal startup sequence, without a separate boot feature flag or task. Benchmark builds omit it. Use the **16 MHz, full 143-pixel configuration** for optical output; the uncalibrated 71-pixel `HALL_LAMP_ODOMETRY_DEBUG` optical build intentionally fails its timing configuration check until calibrated. Optical output does not need serial on the installation. Resetting the board starts a new boot sequence; there is no serial command interface.
 
-After the asynchronous boot EEPROM save completes, the lamp sends three separate discovery and payload bursts containing the same boot odometry snapshot. The count is configured by `Device::Optical::BootTransmissionCount`. Each burst uses compact discovery v1 and the configured parallel-lane payload. Android must be updated to discovery v1 and envelope v2 with Fletcher-16 checksums. The default `Device::Optical::LaneCount` is 4: LEDs 0-1, 3-4, 6-7 and 9-10 are lanes 0-3. Gaps and the remaining LEDs are black. This test layout includes LED 0, even though the normal animation skips it. `HighBrightness` defaults to 20/255 and `LowBrightness` to 5/255 before the existing RGBW conversion. Participating LEDs stay at least LOW throughout discovery, handover, payload and trailing guard. Tune both levels, lane count, layout and stable numeric installation ID in `Device::Optical`; `0x48414C31` (HAL1) identifies this HallLamp, not all lamps of this type. Verify that both levels survive conversion and are camera-distinguishable, and validate timing, RAM and camera resolution for each configuration.
+After the asynchronous boot EEPROM save completes, the lamp sends three separate discovery and payload bursts containing the same boot odometry snapshot. The count is configured by `Device::Optical::BootTransmissionCount`. Each burst uses compact discovery v1 and the configured parallel-lane payload. Android must be updated to discovery v1 and envelope v2 with Fletcher-16 checksums. The default `Device::Optical::LaneCount` is 4: LEDs 0-1, 3-4, 6-7 and 9-10 are lanes 0-3. Gaps and the remaining LEDs are black. This test layout includes LED 0, even though the normal animation skips it. `HighBrightness` defaults to 20/255 and `LowBrightness` to 5/255 before the existing RGBW conversion. Participating LEDs stay at least LOW throughout discovery, handover, payload and trailing guard. Tune optical levels, lane count, and layout in `Device::Optical`, and set the stable numeric installation ID (`0x48414C31` / HAL1) and name in `Device::Installation`. Verify that both levels survive conversion and are camera-distinguishable, and validate timing, RAM and camera resolution for each configuration.
 
 A black frame must be successfully pushed after each burst before the next starts, and after the last burst before the uniform startup fade to idle begins. Sensor polling and presence counting continue during transmission, but normal lighting and its active-time accounting wait until optical output releases the LEDs. Optical output is never layered with normal animation. A boot odometry error sends diagnostic-only envelopes with the existing `OdometryErrorEnum` value, no record and no log; normal lighting then proceeds even if odometry has stopped. Optical timing/build failures stop the sequence, remain available through `StateController.GetOpticalError()` for debugger inspection, and return to normal lighting after black is pushed; physical strip setup failures still halt. This is a fixed boot sequence, not a recovery/retry mechanism. `StateControllerTask` handles persistence readiness, the bursts and the final handover along with normal lighting states.
 
