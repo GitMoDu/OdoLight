@@ -1,6 +1,6 @@
 # CouchLight
 
-CouchLight is a two-strip HomeLight installation built with IntegerRay. Each strip has its own engine, while both share the same lighting state. A capacitive touch sensor controls the modes.
+CouchLight is a two-strip OdoLight installation built with IntegerRay. Each strip has its own engine, while both share the same lighting state. A capacitive touch sensor controls the modes.
 
 ## Hardware and wiring
 

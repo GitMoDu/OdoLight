@@ -1,6 +1,6 @@
 # CouchLight plan
 
-This plan is specific to the CouchLight installation. The HomeLight library and other examples have their own plans; coordinate dependencies without treating their work as part of this plan.
+This plan is specific to the CouchLight installation. The OdoLight library and other examples have their own plans; coordinate dependencies without treating their work as part of this plan.
 
 ## Baseline and design
 
