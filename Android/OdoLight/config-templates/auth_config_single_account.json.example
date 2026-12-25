@@ -1,0 +1,17 @@
+{
+  "client_id": "YOUR_MICROSOFT_ENTRA_APPLICATION_CLIENT_ID",
+  "authorization_user_agent": "DEFAULT",
+  "account_mode": "SINGLE",
+  "broker_redirect_uri_registered": false,
+  "redirect_uri": "msauth://com.dogecoding.odolight/YOUR_URL_ENCODED_SIGNATURE_HASH",
+  "authorities": [
+    {
+      "type": "AAD",
+      "audience": {
+        "type": "AzureADandPersonalMicrosoftAccount",
+        "tenant_id": "common"
+      },
+      "default": true
+    }
+  ]
+}
