@@ -1,9 +1,9 @@
-#ifndef _HOMELIGHT_METADATA_h_
-#define _HOMELIGHT_METADATA_h_
+#ifndef _ODOLIGHT_METADATA_h_
+#define _ODOLIGHT_METADATA_h_
 
 #include <stdint.h>
 
-namespace HomeLight
+namespace OdoLight
 {
 	enum class LampFixtureEnum : uint8_t
 	{
