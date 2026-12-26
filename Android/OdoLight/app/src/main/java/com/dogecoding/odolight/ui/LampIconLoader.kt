@@ -1,9 +1,12 @@
 package com.dogecoding.odolight.ui
 
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.toColorInt
 import com.dogecoding.odolight.R
 import com.dogecoding.odolight.data.LampIconStorage
 import com.dogecoding.odolight.data.db.LampEntity
@@ -15,7 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Lightweight, memory-cached loader for lamp icons (user photos or self-describing dynamic layerable icons).
+ * Lightweight, memory-cached loader for lamp icons and full-bleed lamp card/header photos.
  */
 object LampIconLoader {
     private val bitmapCache = object : LruCache<String, Bitmap>(16) {}
@@ -30,8 +33,7 @@ object LampIconLoader {
         placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
         layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
     ) {
-        (imageView.getTag(R.id.iv_lamp_icon) as? Job)?.cancel()
-        imageView.setTag(R.id.iv_lamp_icon, null)
+        cancelPendingLoad(imageView)
 
         when {
             iconRef != null && iconRef.startsWith(LampEntity.FILE_PREFIX) -> {
@@ -56,7 +58,7 @@ object LampIconLoader {
                         imageView.setImageBitmap(decoded)
                     }
                 }
-                imageView.setTag(R.id.iv_lamp_icon, job)
+                imageView.setTag(R.id.tag_lamp_icon_load_job, job)
             }
 
             fixture != LampFixtureEnum.UNKNOWN || placeContext != PlaceContextEnum.UNSPECIFIED -> {
@@ -69,10 +71,65 @@ object LampIconLoader {
         }
     }
 
+    /**
+     * Binds a full-bleed background photo to a lamp card or detail screen header.
+     * When no custom photo has been assigned yet, renders a subtle dark-ambient gradient
+     * tinted softly with the lamp's accent color so the center stays clean and uncluttered.
+     */
+    fun bindFullBleedPhoto(
+        imageView: ImageView,
+        iconRef: String?,
+        accentColorHex: Long,
+        iconStorage: LampIconStorage,
+        scope: CoroutineScope,
+    ) {
+        cancelPendingLoad(imageView)
+        imageView.clearColorFilter()
+        imageView.setPadding(0, 0, 0, 0)
+        imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+
+        if (iconRef != null && iconRef.startsWith(LampEntity.FILE_PREFIX)) {
+            val fileName = iconRef.removePrefix(LampEntity.FILE_PREFIX)
+            val cached = bitmapCache.get(fileName)
+            if (cached != null) {
+                imageView.setImageBitmap(cached)
+                return
+            }
+
+            imageView.setImageDrawable(buildAmbientBackdropDrawable(accentColorHex))
+            val job = scope.launch {
+                val decoded = iconStorage.loadBitmap(fileName)
+                if (decoded != null) {
+                    bitmapCache.put(fileName, decoded)
+                    imageView.setImageBitmap(decoded)
+                }
+            }
+            imageView.setTag(R.id.tag_lamp_icon_load_job, job)
+        } else {
+            imageView.setImageDrawable(buildAmbientBackdropDrawable(accentColorHex))
+        }
+    }
+
     fun invalidateCache(fileName: String?) {
         if (!fileName.isNullOrBlank()) {
             bitmapCache.remove(fileName)
         }
+    }
+
+    private fun cancelPendingLoad(imageView: ImageView) {
+        (imageView.getTag(R.id.tag_lamp_icon_load_job) as? Job)?.cancel()
+        imageView.setTag(R.id.tag_lamp_icon_load_job, null)
+    }
+
+    private fun buildAmbientBackdropDrawable(accentColorHex: Long): GradientDrawable {
+        val accent = accentColorHex.toInt()
+        val baseDark = "#11151C".toColorInt()
+        val warmGlow = ColorUtils.blendARGB(baseDark, accent, 0.24f)
+        val midTone = ColorUtils.blendARGB(baseDark, accent, 0.10f)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(warmGlow, midTone, baseDark),
+        )
     }
 
     private fun bindDefaultLampVector(imageView: ImageView, accentColorHex: Long) {

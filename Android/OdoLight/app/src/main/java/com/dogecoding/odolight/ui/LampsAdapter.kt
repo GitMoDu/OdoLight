@@ -1,17 +1,13 @@
 package com.dogecoding.odolight.ui
 
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.dogecoding.odolight.R
 import com.dogecoding.odolight.data.LampIconStorage
 import com.dogecoding.odolight.data.LampSummary
 import com.dogecoding.odolight.databinding.ItemLampCardBinding
-import com.dogecoding.odolight.protocol.formatDurationSeconds
 import kotlinx.coroutines.CoroutineScope
 
 class LampsAdapter(
@@ -30,69 +26,24 @@ class LampsAdapter(
     }
 
     override fun onBindViewHolder(holder: LampViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        holder.bind(getItem(position), position)
     }
 
     inner class LampViewHolder(
         private val binding: ItemLampCardBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(summary: LampSummary) {
+        fun bind(summary: LampSummary, position: Int) {
             val lamp = summary.lamp
-            val lampType = lamp.resolvedLampType()
-
-            LampIconLoader.bind(
-                imageView = binding.ivLampIcon,
-                iconRef = lamp.iconRef,
-                accentColorHex = lamp.accentColorHex,
+            LampHeroBannerBinder.bind(
+                binding = binding.heroContent,
+                lamp = lamp,
+                decodedLatestMetrics = summary.decodedLatestMetrics,
                 iconStorage = iconStorage,
                 scope = scope,
-                fixture = lamp.resolvedFixture(),
-                placeContext = lamp.resolvedPlaceContext(),
-                layout = lamp.resolvedLayout(),
+                isDetailHeader = false,
+                rotationStaggerMs = (position % 3) * 450L,
             )
-
-            binding.tvLampName.text = lamp.name
-            binding.tvDemoBadge.visibility = if (lamp.isShippedDemo) View.VISIBLE else View.GONE
-            binding.tvLampLocation.text = buildString {
-                if (lamp.location.isNotBlank()) {
-                    append(lamp.location)
-                    append(" • ")
-                }
-                append(lampType.displayName)
-                lamp.formattedInstallationId()?.let { idHex ->
-                    append(" • ")
-                    append(idHex)
-                }
-            }
-
-            if (lamp.hardwareSummary.isNotBlank()) {
-                binding.tvLampHardware.visibility = View.VISIBLE
-                binding.tvLampHardware.text = lamp.hardwareSummary
-            } else {
-                binding.tvLampHardware.visibility = View.GONE
-            }
-
-            val latest = summary.latestCapture
-            if (latest != null) {
-                binding.tvLampMetrics.text =
-                    "Up ${formatDurationSeconds(latest.upTimeSeconds.toULong())} • ${latest.bootCounter} boots"
-                binding.tvLampMetrics.setTextColor(
-                    ContextCompat.getColor(
-                        binding.root.context,
-                        R.color.accent_green,
-                    ),
-                )
-            } else {
-                binding.tvLampMetrics.text = "No optical capture yet"
-                binding.tvLampMetrics.setTextColor(
-                    ContextCompat.getColor(binding.root.context, R.color.text_muted),
-                )
-            }
-
-            val count = summary.captureCount
-            binding.tvCaptureCount.text = if (count == 1) "1 capture" else "$count captures"
-
             binding.root.setOnClickListener { onLampClick(lamp.id) }
         }
     }
