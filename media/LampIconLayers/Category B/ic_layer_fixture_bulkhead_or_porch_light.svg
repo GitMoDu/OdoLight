@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Outer oval bulkhead housing -->
+  <rect x="44" y="24" width="104" height="144" rx="52"/>
+  <!-- Inner diffuser glass -->
+  <rect x="58" y="38" width="76" height="116" rx="38"/>
+  <!-- Protective cross cage bars -->
+  <line x1="58" y1="96" x2="134" y2="96"/>
+  <line x1="96" y1="38" x2="96" y2="154"/>
+  <!-- Mounting screw dots -->
+  <circle cx="96" cy="31" r="2.5" fill="#FFFFFF" stroke="none"/>
+  <circle cx="96" cy="161" r="2.5" fill="#FFFFFF" stroke="none"/>
+</svg>

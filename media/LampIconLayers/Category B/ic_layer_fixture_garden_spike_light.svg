@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Ground line -->
+  <line x1="28" y1="138" x2="164" y2="138"/>
+  <!-- Spike driven into ground -->
+  <polyline points="84,138 96,172 108,138"/>
+  <!-- Stake / neck -->
+  <line x1="96" y1="138" x2="96" y2="108"/>
+  <!-- Pivot joint -->
+  <circle cx="96" cy="100" r="8"/>
+  <!-- Angled cylindrical lamp head -->
+  <polygon points="86,88 122,52 146,76 110,112"/>
+  <!-- Lamp lens rim -->
+  <line x1="126" y1="48" x2="150" y2="72"/>
+  <!-- Light rays -->
+  <line x1="146" y1="34" x2="160" y2="20"/>
+  <line x1="158" y1="54" x2="176" y2="48"/>
+  <line x1="134" y1="26" x2="138" y2="12"/>
+</svg>
