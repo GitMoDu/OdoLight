@@ -49,6 +49,13 @@
         android:id="@+id/settingsFragment"
         android:name="com.dogecoding.odolight.ui.SettingsFragment"
         android:label="Cloud &amp; Settings"
-        tools:layout="@layout/fragment_settings" />
+        tools:layout="@layout/fragment_settings">
+        <action
+            android:id="@+id/action_settings_to_detail"
+            app:destination="@id/lampDetailFragment" />
+        <action
+            android:id="@+id/action_settings_to_receiver"
+            app:destination="@id/opticalReceiverFragment" />
+    </fragment>
 
 </navigation>

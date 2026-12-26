@@ -103,22 +103,22 @@ class NewLampDiscoveredDialogFragment : DialogFragment() {
         binding.btnDiscoveredScanAnother.setOnClickListener {
             persistNameAndLocationAndSync {
                 resultDispatched = true
+                dismissAllowingStateLoss()
                 setFragmentResult(
                     RESULT_KEY,
                     bundleOf(RESULT_ACTION to ACTION_SCAN_ANOTHER, RESULT_LAMP_ID to lampId),
                 )
-                dismiss()
             }
         }
 
         binding.btnDiscoveredOpenLamp.setOnClickListener {
             persistNameAndLocationAndSync {
                 resultDispatched = true
+                dismissAllowingStateLoss()
                 setFragmentResult(
                     RESULT_KEY,
                     bundleOf(RESULT_ACTION to ACTION_OPEN_LAMP, RESULT_LAMP_ID to lampId),
                 )
-                dismiss()
             }
         }
 

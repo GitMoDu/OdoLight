@@ -44,6 +44,27 @@ class LampsHomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        childFragmentManager.setFragmentResultListener(
+            NewLampDiscoveredDialogFragment.RESULT_KEY,
+            viewLifecycleOwner,
+        ) { _, result ->
+            val action = result.getString(NewLampDiscoveredDialogFragment.RESULT_ACTION)
+            val discoveredLampId = result.getString(NewLampDiscoveredDialogFragment.RESULT_LAMP_ID)
+            when (action) {
+                NewLampDiscoveredDialogFragment.ACTION_OPEN_LAMP -> {
+                    if (!discoveredLampId.isNullOrBlank()) {
+                        findNavController().navigate(
+                            R.id.action_home_to_detail,
+                            bundleOf("lampId" to discoveredLampId),
+                        )
+                    }
+                }
+                NewLampDiscoveredDialogFragment.ACTION_SCAN_ANOTHER -> {
+                    findNavController().navigate(R.id.action_home_to_receiver)
+                }
+            }
+        }
+
         lampsAdapter = LampsAdapter(
             iconStorage = lampsViewModel.iconStorage,
             scope = viewLifecycleOwner.lifecycleScope,

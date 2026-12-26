@@ -15,6 +15,7 @@ import com.dogecoding.android_components.cloud.CloudConfigChecker
 import com.dogecoding.android_components.cloud.CloudConfigStatus
 import com.dogecoding.android_components.cloud.CloudManager
 import com.dogecoding.android_components.cloud.preferences.CloudPreferences
+import com.dogecoding.odolight.R
 import com.dogecoding.odolight.cloud.OdoLightCloudViewModel
 import com.dogecoding.odolight.data.OdoLightRepository
 import com.dogecoding.odolight.databinding.FragmentSettingsBinding
@@ -53,6 +54,27 @@ class SettingsFragment : Fragment() {
 
         binding.toolbar.setNavigationOnClickListener {
             findNavController().navigateUp()
+        }
+
+        childFragmentManager.setFragmentResultListener(
+            NewLampDiscoveredDialogFragment.RESULT_KEY,
+            viewLifecycleOwner,
+        ) { _, result ->
+            val action = result.getString(NewLampDiscoveredDialogFragment.RESULT_ACTION)
+            val discoveredLampId = result.getString(NewLampDiscoveredDialogFragment.RESULT_LAMP_ID)
+            when (action) {
+                NewLampDiscoveredDialogFragment.ACTION_OPEN_LAMP -> {
+                    if (!discoveredLampId.isNullOrBlank()) {
+                        findNavController().navigate(
+                            R.id.action_settings_to_detail,
+                            Bundle().apply { putString("lampId", discoveredLampId) },
+                        )
+                    }
+                }
+                NewLampDiscoveredDialogFragment.ACTION_SCAN_ANOTHER -> {
+                    findNavController().navigate(R.id.action_settings_to_receiver)
+                }
+            }
         }
 
         configStatus = CloudConfigChecker.inspect(requireContext())
