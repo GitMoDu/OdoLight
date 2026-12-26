@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.dogecoding.odolight.R
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
 import com.dogecoding.odolight.databinding.ItemCaptureRowBinding
-import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.InstallationReportCodec
 import com.dogecoding.odolight.protocol.formatDurationSeconds
@@ -73,7 +72,7 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
             }
 
             val decoded = InstallationReportCodec.decode(payloadBytes)
-            val summary = formatDecodedSummaryLine(decoded)
+            val summary = LampReportUiParser.summarizeCaptureSpecifics(capture, decoded)
 
             if (summary != null) {
                 binding.tvCaptureInstallSummary.visibility = View.VISIBLE
@@ -82,13 +81,6 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
                 binding.tvCaptureInstallSummary.visibility = View.GONE
             }
         }
-    }
-
-    private fun formatDecodedSummaryLine(metrics: DecodedInstallationMetrics): String? = when (metrics) {
-        is DecodedInstallationMetrics.CfsDocumentMetrics ->
-            "CFS Doc v${metrics.document.version} (${metrics.document.children.size} nodes)"
-        is DecodedInstallationMetrics.RawPayload ->
-            if (metrics.bytes.isNotEmpty()) "${metrics.bytes.size} bytes raw payload" else null
     }
 
     private object DiffCallback : DiffUtil.ItemCallback<OdometryCaptureEntity>() {
