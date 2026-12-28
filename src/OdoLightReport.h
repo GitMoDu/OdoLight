@@ -1,9 +1,9 @@
 #ifndef _ODOLIGHT_REPORT_h_
 #define _ODOLIGHT_REPORT_h_
 
-#include <string.h>
 #include <InertiaModel.h>
 #include "OdoLightMetadata.h"
+#include "OdoLightReportCommon.h"
 
 namespace OdoLight
 {
@@ -17,11 +17,11 @@ namespace OdoLight
 		using CfsResult = Inertia::Components::CompactFieldStream::ResultEnum;
 		using CfsConcept = Inertia::Components::CompactFieldStream::Vocabulary::ConceptEnum;
 		using CfsNumeric = Inertia::Components::CompactFieldStream::Vocabulary::NumericEnum;
+		static constexpr uint16_t SchemaVersion = 1;
 
 		struct Metadata
 		{
 			uint32_t DocumentId = 0x7F3D5EBFUL; // CRC32("OdoLight") = 2134728383
-			uint16_t SchemaVersion = 1;
 			uint32_t InstallationId = 0;
 			const char* InstallationName = "";
 			LampFixtureEnum Fixture = LampFixtureEnum::Unknown;
@@ -40,6 +40,9 @@ namespace OdoLight
 			uint16_t StartYear = 0;
 			uint8_t StartMonth = 0;
 			uint8_t StartDay = 0;
+			bool HasLightMetrics = false;
+			uint64_t ActiveSeconds = 0;
+			uint64_t PresenceDetectionCount = 0;
 		};
 
 		static bool BuildReport(
@@ -50,26 +53,10 @@ namespace OdoLight
 			const Odometry& odo)
 		{
 			outSize = 0;
+			if (meta.DocumentId == 0) return false;
 			CfsEncoder encoder(buffer, capacity);
-			if (encoder.WriteVersion(1) != CfsResult::Success) return false;
-
-			// 1. Mandatory Document Signature Structure
-			if (meta.DocumentId != 0)
-			{
-				if (encoder.BeginStructure(CfsConcept::Id) != CfsResult::Success) return false;
-				if (encoder.WriteUnsigned(CfsNumeric::Code, meta.DocumentId) != CfsResult::Success) return false;
-				if (encoder.WriteUnsigned(CfsNumeric::Version, meta.SchemaVersion) != CfsResult::Success) return false;
-				if (encoder.EndStructure() != CfsResult::Success) return false;
-			}
-
-			// 2. Physical Installation Identity Structure
-			if (encoder.BeginStructure(CfsConcept::Installation) != CfsResult::Success) return false;
-			if (encoder.WriteUnsigned(CfsNumeric::Flags, meta.InstallationId) != CfsResult::Success) return false;
-			if (meta.InstallationName && meta.InstallationName[0] != '\0')
-			{
-				if (encoder.WriteText(meta.InstallationName, strlen(meta.InstallationName)) != CfsResult::Success) return false;
-			}
-			if (encoder.EndStructure() != CfsResult::Success) return false;
+			if (!ReportDetail::WriteIdentity(encoder, meta.DocumentId, SchemaVersion,
+				meta.InstallationId, meta.InstallationName)) return false;
 
 			// 3. Hardware Self-Description Metadata Structures (Uniform CfsNumeric::Code)
 			if (meta.Fixture != LampFixtureEnum::Unknown)
@@ -121,7 +108,7 @@ namespace OdoLight
 				if (encoder.EndStructure() != CfsResult::Success) return false;
 			}
 
-			// 4. Mandatory Odometry Base Structure
+			// 4. Odometry snapshot
 			if (encoder.BeginStructure(CfsConcept::Odometer) != CfsResult::Success) return false;
 			if (encoder.BeginStructure(CfsConcept::Boot) != CfsResult::Success) return false;
 			if (encoder.WriteUnsigned(CfsNumeric::Counter, odo.BootCounter) != CfsResult::Success) return false;
@@ -131,6 +118,13 @@ namespace OdoLight
 			{
 				const uint64_t ymd[3] = { odo.StartYear, odo.StartMonth, odo.StartDay };
 				if (encoder.WriteUnsignedLayout(CfsNumeric::DateYMD, ymd, 3) != CfsResult::Success) return false;
+			}
+			if (odo.HasLightMetrics)
+			{
+				if (encoder.BeginStructure(CfsConcept::Light) != CfsResult::Success) return false;
+				if (encoder.WriteUnsigned(CfsNumeric::DurationSeconds, odo.ActiveSeconds) != CfsResult::Success) return false;
+				if (encoder.WriteUnsigned(CfsNumeric::Counter, odo.PresenceDetectionCount) != CfsResult::Success) return false;
+				if (encoder.EndStructure() != CfsResult::Success) return false;
 			}
 			if (encoder.EndStructure() != CfsResult::Success) return false;
 
