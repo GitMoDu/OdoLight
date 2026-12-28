@@ -4,6 +4,9 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <InertiaModel.h>
+#include <InertiaDrivers.h>
+#include <IntegerRay.h>
+#include <OdoLightInertiaStripDriver.h>
 
 namespace Device
 {
@@ -24,11 +27,11 @@ namespace Device
 
 		using HardwareDriverType = Inertia::Drivers::Light::LedStrip::Sk6812::Stm32::SpiDmaRgbwDriver<LedCount>;
 
-		using DriverType = IntegerRay::Adapters::Inertia::StripDriver<HardwareDriverType,
-			IntegerRay::Adapters::Inertia::IntegerRayFormat::TemplateRgbw<
+		using DriverType = OdoLight::InertiaStripDriver<HardwareDriverType,
+			IntegerRay::ColorModel::Output::TemplateRgbw<
 			IntegerRay::ColorModel::Output::Grbw,
 			ColorTemperature>,
-			IntegerRay::Adapters::Inertia::OutputFormat::Rgbw,
+			Inertia::Drivers::Light::LedStrip::Sk6812::OutputFormat::Rgbw,
 			LedCount>;
 	}
 
@@ -43,11 +46,11 @@ namespace Device
 
 		using HardwareDriverType = Inertia::Drivers::Light::LedStrip::Sk6812::Stm32::SpiDmaRgbwDriver<LedCount>;
 
-		using DriverType = IntegerRay::Adapters::Inertia::StripDriver<HardwareDriverType,
-			IntegerRay::Adapters::Inertia::IntegerRayFormat::TemplateRgbw<
+		using DriverType = OdoLight::InertiaStripDriver<HardwareDriverType,
+			IntegerRay::ColorModel::Output::TemplateRgbw<
 			IntegerRay::ColorModel::Output::Grbw,
 			ColorTemperature>,
-			IntegerRay::Adapters::Inertia::OutputFormat::Rgbw,
+			Inertia::Drivers::Light::LedStrip::Sk6812::OutputFormat::Rgbw,
 			LedCount>;
 	}
 

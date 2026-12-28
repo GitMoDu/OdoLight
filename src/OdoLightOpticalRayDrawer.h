@@ -7,21 +7,51 @@
 namespace OdoLight
 {
 	/**
-	 * Payload-agnostic IntegerRay drawer that renders Inertia SmokeSignals parallel optical lanes
-	 * onto an addressable LED strip.
+	 * Thin integration adapter bridging Inertia's ParallelLaneRenderer to
+	 * IntegerRay's IRayDrawer interface via IOpticalPixelSink.
 	 */
-	template<uint16_t BlobLeds, uint16_t MaxPayloadBytes, uint16_t GapLeds, uint8_t Lanes>
+	template<uint16_t BlobLeds, uint16_t MaxPayloadBytes, uint16_t GapLeds, uint8_t Lanes,
+		uint16_t MaxLedCount = 0>
 	class OpticalRayDrawer final : public IntegerRay::IRayDrawer
 	{
 	public:
-		using SenderType = ::Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ParallelTransmitter<Lanes, MaxPayloadBytes>;
-		using ErrorEnum = ::Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ErrorEnum;
+		using RendererType = ::Inertia::Components::SmokeSignals::Optical::ParallelLaneRenderer<
+			BlobLeds, MaxPayloadBytes, GapLeds, Lanes,
+			::Inertia::Components::SmokeSignals::Optical::LaneModeEnum::Monochrome, MaxLedCount>;
+		using SenderType = typename RendererType::SenderType;
+		using ErrorEnum = typename RendererType::ErrorEnum;
 
-		static constexpr uint8_t LaneCount = Lanes;
-		static constexpr uint32_t RequiredLedCount = uint32_t(BlobLeds) * Lanes + uint32_t(GapLeds) * (Lanes - 1);
+		static constexpr uint8_t LaneCount = RendererType::LaneCount;
+		static constexpr uint32_t RequiredLedCount = RendererType::RequiredLedCount;
 
 	private:
-		SenderType Sender{};
+		struct BufferSink final : ::Inertia::Components::SmokeSignals::Optical::IOpticalPixelSink
+		{
+			IntegerRay::IRayBuffer& Buffer;
+			const IntegerRay::color_t OnColor;
+			const IntegerRay::color_t LowColor;
+
+			BufferSink(IntegerRay::IRayBuffer& buffer,
+				const IntegerRay::color_t onColor,
+				const IntegerRay::color_t lowColor)
+				: Buffer(buffer), OnColor(onColor), LowColor(lowColor)
+			{}
+
+			uint16_t GetPixelCount() const override
+			{
+				return Buffer.GetCount();
+			}
+
+			void SetPixel(const uint16_t index, const bool active, const uint8_t colorMask) override
+			{
+				const IntegerRay::color_t color = active
+					? (colorMask != 0 ? OnColor : LowColor)
+					: IntegerRay::ColorModel::Internal::BLACK;
+				Buffer.Set(color, index);
+			}
+		};
+
+		RendererType Renderer{};
 		IntegerRay::color_t OnColor;
 		IntegerRay::color_t LowColor;
 
@@ -33,33 +63,17 @@ namespace OdoLight
 
 		ErrorEnum Start(const uint8_t* payload, const uint16_t size)
 		{
-			return Sender.Start(payload, size);
+			return Renderer.Start(payload, size);
 		}
 
-		void Cancel() { Sender.Cancel(); }
-		bool IsActive() const { return Sender.IsActive(); }
-		ErrorEnum GetLastError() const { return Sender.GetLastError(); }
+		void Cancel() { Renderer.Cancel(); }
+		bool IsActive() const { return Renderer.IsActive(); }
+		ErrorEnum GetLastError() const { return Renderer.GetLastError(); }
 
 		bool OnDraw(IntegerRay::IRayBuffer& buffer, const uint32_t timestamp, const uint16_t) override
 		{
-			const uint16_t count = buffer.GetCount();
-			if (Sender.IsActive())
-			{
-				if (count < RequiredLedCount) { Sender.Fail(ErrorEnum::InvalidPayload); }
-				else { Sender.Step(timestamp); }
-			}
-
-			const uint32_t stride = uint32_t(BlobLeds) + GapLeds;
-			for (uint16_t index = 0; index < count; ++index)
-			{
-				IntegerRay::color_t color = IntegerRay::ColorModel::Internal::BLACK;
-				if (Sender.IsActive() && index < RequiredLedCount && index % stride < BlobLeds)
-				{
-					const uint8_t lane = static_cast<uint8_t>(index / stride);
-					color = Sender.IsHigh(lane) ? OnColor : LowColor;
-				}
-				buffer.Set(color, index);
-			}
+			BufferSink sink(buffer, OnColor, LowColor);
+			Renderer.Render(sink, timestamp);
 			return true;
 		}
 	};
