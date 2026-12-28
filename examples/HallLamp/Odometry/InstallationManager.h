@@ -11,7 +11,7 @@ namespace HallLamp
 		{
 		private:
 			Metrics PendingMetrics{};
-			Inertia::Components::DateTime::MillisecondAccumulator StateTimeAccumulator{};
+			Inertia::Components::Clock::MillisecondAccumulator StateTimeAccumulator{};
 			Clock& TimeSource;
 			uint32_t LastStateChangeMillis = 0;
 			bool LastStateActive = false;

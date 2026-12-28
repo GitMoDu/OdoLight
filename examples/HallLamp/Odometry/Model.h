@@ -3,13 +3,73 @@
 
 #include <InertiaModel.h>
 #include "../Device.h"
+#include "CheckedClock.h"
+
+#if !defined(INERTIA_HAS_AVR_TIMER1_CLOCK)
+#error HallLamp requires AVR Timer1 clock support.
+#endif
 
 namespace HallLamp
 {
 	namespace Odometry
 	{
-		using ClockSource = Inertia::Components::DateTime::ArduinoMillisSource;
-		using Clock = Inertia::Drivers::Light::LedStrip::FrameCompensatedClock<ClockSource>;
+		[[noreturn]] void OnClockFault(Inertia::Components::Clock::ClockResult result);
+
+		struct ClockFaultHandler
+		{
+			static void OnError(Inertia::Components::Clock::ClockResult result) { OnClockFault(result); }
+		};
+
+		// Interrupt-backed AVR Timer1 monotonic clock (4 us ticks, 196.608 ms compare-A period at 16 MHz),
+		// surviving SK6812 bit-bang interrupt blackouts (~6.1 ms) without losing ticks or requiring frame estimates.
+		class Clock
+		{
+		private:
+			using SourceType = Inertia::Drivers::Clock::AvrTimer1InterruptCounter;
+			using ElapsedClockType = Inertia::Components::Clock::ElapsedClock<SourceType>;
+
+			SourceType Source{};
+			ElapsedClockType Elapsed{ Source };
+			CheckedClock<ElapsedClockType, ClockFaultHandler> Checked{ Elapsed };
+			Inertia::Components::Clock::ClockResult LastResult = Inertia::Components::Clock::ClockResult::Success;
+
+		public:
+			Clock() = default;
+			Clock(const Clock&) = delete;
+			Clock& operator=(const Clock&) = delete;
+
+			bool Begin()
+			{
+				LastResult = Source.StartResult(Inertia::Drivers::Clock::Timer1Hardware::DefaultPrescaler());
+				if (LastResult != Inertia::Components::Clock::ClockResult::Success)
+				{
+					return false;
+				}
+				LastResult = Elapsed.Begin();
+				if (LastResult != Inertia::Components::Clock::ClockResult::Success)
+				{
+					Source.Stop();
+					return false;
+				}
+				return true;
+			}
+
+			void Stop()
+			{
+				Elapsed.Stop();
+				Source.Stop();
+			}
+
+			Inertia::Components::Clock::ClockState GetState() const
+			{
+				return Elapsed.GetState();
+			}
+
+			Inertia::Components::Clock::ClockResult GetLastResult() const { return LastResult; }
+
+			uint32_t Millis() { return Checked.Millis(); }
+			uint32_t Micros() { return Checked.Micros(); }
+		};
 
 		struct Metrics
 		{

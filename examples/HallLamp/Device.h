@@ -2,8 +2,12 @@
 #define _DEVICE_h
 
 #include <Arduino.h>
+#include <EmbeddedStorage.h>
 #include <InertiaModel.h>
+#include <InertiaDrivers.h>
+#include <InertiaDriverWrappers.h>
 #include <IntegerRay.h>
+#include <OdoLightInertiaStripDriver.h>
 
 #ifndef HALL_LAMP_STARTUP_BENCHMARK
 #define HALL_LAMP_STARTUP_BENCHMARK 0
@@ -58,12 +62,8 @@ namespace Device
 			OutputPin, LedCount, PatternLedCount, LedSkipCount,
 			::Inertia::Drivers::Light::LedStrip::Sk6812::OutputFormat::Rgbw,
 			::Inertia::Drivers::Light::LedStrip::Sk6812::Timing::BitBang, LedEndSkipCount>;
-		using ClockType = ::Inertia::Drivers::Light::LedStrip::FrameCompensatedClock<
-			::Inertia::Components::DateTime::ArduinoMillisSource>;
-		using TransportDriverType = ::Inertia::Drivers::Light::LedStrip::FrameNotifyingTransport<
-			HardwareTransportType, ClockType>;
 
-		using DriverType = IntegerRay::Adapters::Inertia::StripDriver<TransportDriverType,
+		using DriverType = OdoLight::InertiaStripDriver<HardwareTransportType,
 			IntegerRay::ColorModel::Output::TemplateRgbw<
 			IntegerRay::ColorModel::Output::Grbw,
 			ColorTemperature>,
@@ -102,9 +102,6 @@ namespace Device
 #else 
 		static constexpr uint32_t UpdatePeriodMillis = 1000UL * 30UL;
 #endif
-		// One reference Uno measurement; other configurations require their own calibration.
-		static constexpr uint32_t MissedMicrosecondsPerFrame =
-			F_CPU == 16000000UL && Strip::LedCount == 143 ? 4939UL : 0UL;
 	}
 
 	namespace Storage

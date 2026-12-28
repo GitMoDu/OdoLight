@@ -3,8 +3,10 @@
 #define _TASK_SLEEP_ON_IDLE_RUN
 #include <TScheduler.hpp>
 
+#include <EmbeddedStorage.h>
 #include <InertiaModel.h>
 #include <InertiaDrivers.h>
+#include <InertiaDriverWrappers.h>
 
 #include "Device.h"
 #include "Model.h"
@@ -22,15 +24,20 @@
 // Scheduler instance.
 TS::Scheduler SchedulerBase{};
 
-// Shared odometry time source and installation instances.
-HallLamp::Odometry::ClockSource OdometryClockSource{};
-HallLamp::Odometry::Clock OdometryClock(OdometryClockSource, 0);
+// Application-owned AVR Timer1 compare-A interrupt vector for OdometryClock.
+ISR(TIMER1_COMPA_vect)
+{
+	Inertia::Drivers::Clock::Timer1Hardware::OnCompare();
+}
+
+// Shared Timer1 monotonic clock, storage, and installation instances.
+HallLamp::Odometry::Clock OdometryClock{};
 HallLamp::Odometry::Storage OdometryStorage{};
 HallLamp::Odometry::InstallationManager OdometryInstallation(OdometryClock);
 
 uint32_t LightingMicros()
 {
-	return static_cast<uint32_t>(micros()) + OdometryClock.GetTotalMissedMicroseconds();
+	return OdometryClock.Micros();
 }
 
 // Odometry manager task, for storage and tracking of odometry metrics.
@@ -42,7 +49,7 @@ HallLamp::Odometry::StatusTask<HallLamp::Odometry::Manager, 1000> OdometryStatus
 #endif
 
 // Hardware and transport driver for the LED strip.
-Device::Strip::TransportDriverType HardwareStrip(OdometryClock);
+Device::Strip::HardwareTransportType HardwareStrip{};
 Device::Strip::DriverType StripDriver(HardwareStrip);
 
 // Ray engine for managing the LED strip animations.
@@ -61,8 +68,8 @@ LayeredRayDrawer LayeredDrawer(Animator, RotatingAnimator);
 
 // State controller for managing startup output and the lamp based on sensor input.
 StateControllerTask<Device::Sensor::Pin, AnimatorType, RotatingAnimatorType, decltype(RayEngine)>
-	StateController(SchedulerBase, Animator, RotatingAnimator, OdometryInstallation, OdometryManager,
-		OdometryClock, RayEngine, LayeredDrawer, HardwareStrip);
+StateController(SchedulerBase, Animator, RotatingAnimator, OdometryInstallation, OdometryManager,
+	OdometryClock, RayEngine, LayeredDrawer, StripDriver);
 
 // Keep boot persistence scratch space off the long-running main stack frame.
 void halt()
@@ -70,6 +77,16 @@ void halt()
 	while (true)
 		;
 	;
+}
+
+volatile Inertia::Components::Clock::ClockResult ClockFaultResult = Inertia::Components::Clock::ClockResult::Success;
+
+[[noreturn]] void HallLamp::Odometry::OnClockFault(const Inertia::Components::Clock::ClockResult result)
+{
+	ClockFaultResult = result;
+	pinMode(LED_BUILTIN, OUTPUT);
+	digitalWrite(LED_BUILTIN, HIGH);
+	while (true) {}
 }
 
 void setup()
@@ -96,11 +113,15 @@ void setup()
 	}
 #endif
 
-	OdometryClock.Reset();
-	OdometryClock.SetMissedMicrosecondsPerFrame(Device::Odometry::MissedMicrosecondsPerFrame);
+	// Start the Timer1 monotonic clock after any startup benchmark finishes using Timer1.
+	if (!OdometryClock.Begin())
+	{
+		HallLamp::Odometry::OnClockFault(OdometryClock.GetLastResult());
+	}
 
 	// The controller reports boot errors and waits for persistence before starting lighting.
 	OdometryManager.OnBoot();
+
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
 	OdometryStatus.Start();
 #endif

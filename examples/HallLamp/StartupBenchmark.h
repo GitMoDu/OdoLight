@@ -9,7 +9,6 @@
 #include "LampStripAnimator.h"
 #include "RotatingSegmentAnimator.h"
 #include "LayeredRayDrawer.h"
-#include "ClockCalibration.h"
 
 namespace HallLamp
 {
@@ -145,49 +144,6 @@ namespace HallLamp
 			Serial.println(timing.Maximum);
 		}
 
-		__attribute__((noinline)) inline bool Calibrate(Device::Strip::HardwareTransportType& transport)
-		{
-			if (TIMSK1 != 0 || (TCCR1A & (_BV(COM1A1) | _BV(COM1A0) | _BV(COM1B1) | _BV(COM1B0))) != 0)
-			{
-				Serial.println(F("Calibration failed: Timer1 is in use."));
-				return false;
-			}
-			uint8_t black[size_t(Device::Strip::BufferLedCount) * Device::Strip::DriverType::color_t::CHANNEL_COUNT]{};
-			Timer timer;
-			Serial.println(F("Clock loss: 5 trials x 64 frames, us/frame:"));
-			for (uint8_t mode = 0; mode < 2; ++mode)
-			{
-				transport.SetRepeating(mode == 0);
-				ClockCalibration::Summary summary;
-				Serial.println(mode == 0 ? F("Repeating:") : F("Optical padding:"));
-				for (uint8_t trial = 0; trial < ClockCalibration::Trials; ++trial)
-				{
-					Serial.flush();
-					uint32_t value;
-					const uint16_t spacing = 47 + uint16_t(trial) * 211;
-					if (!ClockCalibration::MeasureTrial(timer, transport, black, sizeof(black),
-						[]() -> uint32_t { return micros(); },
-						[](uint16_t us) { delayMicroseconds(us); }, spacing, value))
-					{
-						Serial.println(F("Calibration failed: push, Timer1 overflow or invalid timing."));
-						return false;
-					}
-					summary.Add(value);
-					Serial.println(value);
-				}
-				Serial.print(F("Mean/min/max: "));
-				Serial.print((summary.Total + ClockCalibration::Trials / 2) / ClockCalibration::Trials);
-				Serial.print('/');
-				Serial.print(summary.Minimum);
-				Serial.print('/');
-				Serial.println(summary.Maximum);
-			}
-			transport.SetRepeating(true);
-			Serial.println(F("Estimates only; correction unchanged."));
-			Serial.flush();
-			return true;
-		}
-
 		__attribute__((noinline)) inline bool Run(Device::Strip::HardwareTransportType& transport)
 		{
 			Serial.println(F("HallLamp startup benchmark: 16 idle+full-overlay frames; LEDs will flash."));
@@ -219,7 +175,7 @@ namespace HallLamp
 				? F("Target work budget: fits sampled frames (scheduler overhead excluded).")
 				: F("Target work budget: exceeded; requested FPS is not sustainable in this sample."));
 			Serial.flush();
-			return Calibrate(transport);
+			return true;
 		}
 	}
 }

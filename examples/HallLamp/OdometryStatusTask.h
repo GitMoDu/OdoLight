@@ -28,22 +28,22 @@ namespace HallLamp
 			bool Callback() final
 			{
 				const Record& record = Manager.GetCurrentRecord();
-				Serial.println(F("Odometry state"));
-				Serial.print(F("Odometry start date: "));
+				Serial.println(F("Odometry"));
+				Serial.print(F("Start: "));
 				Serial.print(record.Base.OdometryStartDate.Year);
 				Serial.print('-');
 				Serial.print(static_cast<unsigned int>(record.Base.OdometryStartDate.Month));
 				Serial.print('-');
 				Serial.println(static_cast<unsigned int>(record.Base.OdometryStartDate.Day));
-				Serial.print(F("Boot count: "));
+				Serial.print(F("Boots: "));
 				Serial.println(static_cast<uint32_t>(record.Base.BootCounter));
-				Serial.print(F("Uptime seconds: "));
+				Serial.print(F("Uptime s: "));
 				Serial.println(static_cast<uint32_t>(record.Base.UpTimeSeconds));
-				Serial.print(F("Active seconds: "));
+				Serial.print(F("Active s: "));
 				Serial.println(static_cast<uint32_t>(record.Installation.ActiveSeconds));
-				Serial.print(F("Inactive seconds: "));
+				Serial.print(F("Inactive s: "));
 				Serial.println(static_cast<uint32_t>(record.Base.UpTimeSeconds - record.Installation.ActiveSeconds));
-				Serial.print(F("Presence detections: "));
+				Serial.print(F("Presence: "));
 				Serial.println(static_cast<uint32_t>(record.Installation.PresenceDetectionCount));
 				Serial.println();
 

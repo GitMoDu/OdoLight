@@ -19,7 +19,8 @@ namespace HallLamp
 #if defined(ARDUINO_ARCH_AVR)
 			__attribute__((noinline))
 #endif
-			static bool Build(uint8_t* buffer, const size_t capacity, size_t& outSize, const Record& record)
+			static bool Build(uint8_t* buffer, const size_t capacity, size_t& outSize, const Record& record,
+				const Inertia::Components::Odometry::OdometryErrorEnum error)
 			{
 				OdoLight::InstallationReport::Metadata meta{};
 				meta.InstallationId = Device::Installation::Id;
@@ -32,12 +33,19 @@ namespace HallLamp
 				meta.ControlMode = OdoLight::ControlModeEnum::ManualAndAutomatic;
 				meta.AutoSensor = OdoLight::AutoSensorEnum::Pir;
 
+				if (error != Inertia::Components::Odometry::OdometryErrorEnum::None)
+					return OdoLight::ErrorReport::BuildOdometryError(buffer, capacity, outSize,
+						Device::Installation::Id, Device::Installation::Name, error);
+
 				OdoLight::InstallationReport::Odometry odo{};
 				odo.BootCounter = record.Base.BootCounter;
 				odo.UpTimeSeconds = record.Base.UpTimeSeconds;
-				odo.StartYear = Device::Storage::OdometryStartDate.Year;
-				odo.StartMonth = Device::Storage::OdometryStartDate.Month;
-				odo.StartDay = Device::Storage::OdometryStartDate.Day;
+				odo.StartYear = record.Base.OdometryStartDate.Year;
+				odo.StartMonth = record.Base.OdometryStartDate.Month;
+				odo.StartDay = record.Base.OdometryStartDate.Day;
+				odo.HasLightMetrics = true;
+				odo.ActiveSeconds = record.Installation.ActiveSeconds;
+				odo.PresenceDetectionCount = record.Installation.PresenceDetectionCount;
 
 				return OdoLight::InstallationReport::BuildReport(buffer, capacity, outSize, meta, odo);
 			}
