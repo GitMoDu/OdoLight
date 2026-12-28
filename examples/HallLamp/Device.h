@@ -49,11 +49,13 @@ namespace Device
 		static constexpr uint16_t LedEndSkipCount = 0;
 #endif
 		static constexpr uint16_t PatternRepeatCount = 5;
+		static_assert(PatternRepeatCount > 0, "The repeating pattern count must be greater than zero.");
+		static_assert(uint32_t(LedSkipCount) + LedEndSkipCount < LedCount,
+			"The strip must contain at least one active LED.");
 		static constexpr uint16_t ActiveLedCount = LedCount - LedSkipCount - LedEndSkipCount;
-		static constexpr uint16_t PatternLedCount = ActiveLedCount / PatternRepeatCount;
+		static constexpr uint16_t PatternLedCount = static_cast<uint16_t>(
+			(uint32_t(ActiveLedCount) + PatternRepeatCount - 1) / PatternRepeatCount);
 		static constexpr uint16_t BufferLedCount = LedSkipCount + PatternLedCount;
-		static_assert(ActiveLedCount % PatternRepeatCount == 0,
-			"The active strip must contain an exact number of pattern repeats.");
 
 		// Strip is neutral-white RGBW.
 		static constexpr auto ColorTemperature = IntegerRay::ColorModel::Whitepoint::Temperature::NEUTRAL_WHITE_4500K;
