@@ -147,6 +147,8 @@ class LampDetailFragment : Fragment() {
                 bundleOf(
                     "lampId" to lamp.id,
                     "initialLayout" to lamp.preferredBlobLayout,
+                    "initialOpticalProfile" to lamp.opticalProfileName,
+                    "initialLaneCount" to (lamp.resolvedOpticalProfile()?.laneCount ?: 0),
                 )
             } else {
                 bundleOf("lampId" to lampId)

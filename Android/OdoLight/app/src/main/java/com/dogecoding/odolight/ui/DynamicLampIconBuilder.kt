@@ -65,7 +65,7 @@ object DynamicLampIconBuilder {
 
     @DrawableRes
     fun getPlaceDrawableResId(context: Context, placeContext: PlaceContextEnum): Int {
-        if (placeContext == PlaceContextEnum.UNSPECIFIED) return 0
+        if (placeContext == PlaceContextEnum.UNKNOWN) return 0
         return getLayerDrawableResId(context, "place", placeContext.name)
     }
 
@@ -78,14 +78,16 @@ object DynamicLampIconBuilder {
     @DrawableRes
     fun getStripLayoutDrawableResId(layout: LampLayoutEnum): Int = when (layout) {
         LampLayoutEnum.SINGLE -> R.drawable.ic_strip_layout_single
-        LampLayoutEnum.DUAL_PARALLEL -> R.drawable.ic_strip_layout_dual_parallel
-        LampLayoutEnum.DUAL_CORNER_L -> R.drawable.ic_strip_layout_dual_corner_l
-        LampLayoutEnum.DUAL_OPPOSITE -> R.drawable.ic_strip_layout_dual_opposite
-        LampLayoutEnum.TRIPLE_OR_CLUSTER -> R.drawable.ic_strip_layout_triple_or_cluster
-        LampLayoutEnum.QUAD_OR_GRID -> R.drawable.ic_strip_layout_quad_or_grid
-        LampLayoutEnum.LINEAR_RUN -> R.drawable.ic_strip_layout_linear_run
-        LampLayoutEnum.PERIMETER_OR_FULL_RADIUS -> R.drawable.ic_strip_layout_perimeter_or_full_radius
-        LampLayoutEnum.ARRAY -> R.drawable.ic_strip_layout_array
+        LampLayoutEnum.PARALLEL -> R.drawable.ic_strip_layout_parallel
+        LampLayoutEnum.OPPOSITE -> R.drawable.ic_strip_layout_opposite
+        LampLayoutEnum.L_SHAPE -> R.drawable.ic_strip_layout_l_shape
+        LampLayoutEnum.U_SHAPE -> R.drawable.ic_strip_layout_u_shape
+        LampLayoutEnum.ROW -> R.drawable.ic_strip_layout_row
+        LampLayoutEnum.CLUSTER -> R.drawable.ic_strip_layout_cluster
+        LampLayoutEnum.PERIMETER -> R.drawable.ic_strip_layout_perimeter
+        LampLayoutEnum.RING -> R.drawable.ic_strip_layout_ring
+        LampLayoutEnum.TIERED -> R.drawable.ic_strip_layout_tiered
+        LampLayoutEnum.GRID -> R.drawable.ic_strip_layout_grid
         LampLayoutEnum.UNKNOWN -> 0
     }
 

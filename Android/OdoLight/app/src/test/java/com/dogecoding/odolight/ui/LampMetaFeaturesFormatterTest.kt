@@ -2,16 +2,15 @@ package com.dogecoding.odolight.ui
 
 import com.dogecoding.odolight.data.DemoLampSeeder
 import com.dogecoding.odolight.data.db.LampEntity
-import com.dogecoding.odolight.protocol.AutoSensorEnum
 import com.dogecoding.odolight.protocol.ColorCapabilityEnum
-import com.dogecoding.odolight.protocol.ControlModeEnum
+import com.dogecoding.odolight.protocol.ControlFlag
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationReportCodec
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
 import com.dogecoding.odolight.protocol.OdoLightCfsReportEncoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
-import com.dogecoding.odolight.protocol.PowerLifecycleEnum
+import com.dogecoding.odolight.protocol.SensorFlag
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -27,18 +26,19 @@ class LampMetaFeaturesFormatterTest {
         val heroMeta = LampMetaFeaturesFormatter.resolve(demoLamp, decoded)
 
         assertThat(heroMeta.placeContext).isEqualTo(PlaceContextEnum.LIVING_ROOM)
-        assertThat(heroMeta.fixture).isEqualTo(LampFixtureEnum.SHELF_STRIP_LIGHT)
+        assertThat(heroMeta.fixture).isEqualTo(LampFixtureEnum.LED_STRIP)
         assertThat(heroMeta.layout).isEqualTo(LampLayoutEnum.SINGLE)
         assertThat(heroMeta.declaredFeatures).containsAtLeast(
             ColorCapabilityEnum.RGBW.displayName,
-            AutoSensorEnum.PIR.displayName,
-            PowerLifecycleEnum.ALWAYS_POWERED.displayName,
-            ControlModeEnum.MANUAL_AND_AUTOMATIC.displayName,
-            LampFixtureEnum.SHELF_STRIP_LIGHT.displayName,
+            "Dimmable",
+            "Multi-Emitter",
+            SensorFlag.MOTION.displayName,
+            "Manual, Automatic",
+            LampFixtureEnum.LED_STRIP.displayName,
             PlaceContextEnum.LIVING_ROOM.displayName,
         ).inOrder()
         assertThat(heroMeta.rotatingPages.size).isAtLeast(2)
-        assertThat(heroMeta.rotatingPages.first()).isEqualTo("RGBW • PIR Motion • Always Powered")
+        assertThat(heroMeta.rotatingPages.first()).isEqualTo("RGBW • Dimmable • Multi-Emitter")
     }
 
     @Test
@@ -48,13 +48,14 @@ class LampMetaFeaturesFormatterTest {
             installationName = "Living Room Shelf",
             bootCounter = 5uL,
             upTimeSeconds = 12_000uL,
-            fixture = LampFixtureEnum.SHELF_STRIP_LIGHT,
-            layout = LampLayoutEnum.DUAL_PARALLEL,
+            fixture = LampFixtureEnum.LED_STRIP,
+            dimmable = true,
+            multiEmitter = false,
             placeContext = PlaceContextEnum.LIVING_ROOM,
+            layout = LampLayoutEnum.PARALLEL,
             colorCapability = ColorCapabilityEnum.RGBW,
-            powerLifecycle = PowerLifecycleEnum.ALWAYS_POWERED,
-            controlMode = ControlModeEnum.AUTOMATIC_ONLY,
-            autoSensor = AutoSensorEnum.PIR_AND_RADAR,
+            controlFlags = ControlFlag.toMask(ControlFlag.AUTOMATIC),
+            sensorFlags = SensorFlag.toMask(SensorFlag.MOTION, SensorFlag.PRESENCE),
         )
         val decoded = InstallationReportCodec.decode(payload) as DecodedInstallationMetrics.CfsDocumentMetrics
         val bareEntity = LampEntity(
@@ -68,9 +69,9 @@ class LampMetaFeaturesFormatterTest {
         val heroMeta = LampMetaFeaturesFormatter.resolve(bareEntity, decoded)
 
         assertThat(heroMeta.placeContext).isEqualTo(PlaceContextEnum.LIVING_ROOM)
-        assertThat(heroMeta.fixture).isEqualTo(LampFixtureEnum.SHELF_STRIP_LIGHT)
-        assertThat(heroMeta.layout).isEqualTo(LampLayoutEnum.DUAL_PARALLEL)
-        assertThat(heroMeta.rotatingPages.first()).isEqualTo("RGBW • PIR & Radar • Always Powered")
+        assertThat(heroMeta.fixture).isEqualTo(LampFixtureEnum.LED_STRIP)
+        assertThat(heroMeta.layout).isEqualTo(LampLayoutEnum.PARALLEL)
+        assertThat(heroMeta.rotatingPages.first()).isEqualTo("RGBW • Dimmable • Motion, Presence")
     }
 
     @Test
@@ -86,7 +87,7 @@ class LampMetaFeaturesFormatterTest {
 
         val heroMeta = LampMetaFeaturesFormatter.resolve(lamp, decodedLatestMetrics = null)
 
-        assertThat(heroMeta.placeContext).isEqualTo(PlaceContextEnum.UNSPECIFIED)
+        assertThat(heroMeta.placeContext).isEqualTo(PlaceContextEnum.UNKNOWN)
         assertThat(heroMeta.fixture).isEqualTo(LampFixtureEnum.UNKNOWN)
         assertThat(heroMeta.declaredFeatures).containsExactly("Workshop")
         assertThat(heroMeta.rotatingPages).containsExactly("Workshop")

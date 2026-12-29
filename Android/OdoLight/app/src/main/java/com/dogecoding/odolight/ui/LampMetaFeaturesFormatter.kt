@@ -1,15 +1,15 @@
 package com.dogecoding.odolight.ui
 
 import com.dogecoding.odolight.data.db.LampEntity
-import com.dogecoding.odolight.protocol.AutoSensorEnum
 import com.dogecoding.odolight.protocol.ColorCapabilityEnum
+import com.dogecoding.odolight.protocol.ControlFlag
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationReportMetadata
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
 import com.dogecoding.odolight.protocol.OdoLightCfsReportDecoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
-import com.dogecoding.odolight.protocol.PowerLifecycleEnum
+import com.dogecoding.odolight.protocol.SensorFlag
 
 /**
  * Resolved visual and declared metadata model used to render lamp cards and the detail header.
@@ -23,7 +23,7 @@ data class LampHeroMetadata(
 )
 
 /**
- * Resolves a lamp's effective locale, fixture, strip layout, and declared meta-features
+ * Resolves a lamp's effective locale, fixture, layout, and declared meta-features
  * (combining persisted [LampEntity] fields with decoded CFS report metadata when available)
  * and formats the features into clean, single-line rotating subtitle pages.
  */
@@ -46,9 +46,9 @@ object LampMetaFeaturesFormatter {
         }
 
         val effectivePlace = lamp.resolvedPlaceContext()
-            .takeIf { it != PlaceContextEnum.UNSPECIFIED }
+            .takeIf { it != PlaceContextEnum.UNKNOWN }
             ?: cfsMeta?.placeContext
-            ?: PlaceContextEnum.UNSPECIFIED
+            ?: PlaceContextEnum.UNKNOWN
 
         val effectiveFixture = lamp.resolvedFixture()
             .takeIf { it != LampFixtureEnum.UNKNOWN }
@@ -93,8 +93,8 @@ object LampMetaFeaturesFormatter {
         effectiveFixture: LampFixtureEnum,
         effectivePlace: PlaceContextEnum,
     ): List<String> {
-        val features = ArrayList<String>(7)
-        val seenLower = HashSet<String>(8)
+        val features = ArrayList<String>(8)
+        val seenLower = HashSet<String>(10)
 
         fun addUnique(raw: String?) {
             val trimmed = raw?.trim().orEmpty()
@@ -108,20 +108,23 @@ object LampMetaFeaturesFormatter {
             if (cfsMeta.colorCapability != ColorCapabilityEnum.UNKNOWN) {
                 addUnique(cfsMeta.colorCapability.displayName)
             }
-            if (cfsMeta.autoSensor != AutoSensorEnum.NONE) {
-                addUnique(cfsMeta.autoSensor.displayName)
+            if (cfsMeta.dimmable) {
+                addUnique("Dimmable")
             }
-            if (cfsMeta.powerLifecycle != PowerLifecycleEnum.UNKNOWN) {
-                addUnique(cfsMeta.powerLifecycle.displayName)
+            if (cfsMeta.multiEmitter) {
+                addUnique("Multi-Emitter")
             }
-            addUnique(cfsMeta.controlMode.displayName)
+            if (cfsMeta.sensorFlags != SensorFlag.NONE) {
+                addUnique(SensorFlag.formatMask(cfsMeta.sensorFlags))
+            }
+            addUnique(ControlFlag.formatMask(cfsMeta.controlFlags))
         }
 
         // Declared physical fixture & locale descriptors
         if (effectiveFixture != LampFixtureEnum.UNKNOWN) {
             addUnique(effectiveFixture.displayName)
         }
-        if (effectivePlace != PlaceContextEnum.UNSPECIFIED) {
+        if (effectivePlace != PlaceContextEnum.UNKNOWN) {
             addUnique(effectivePlace.displayName)
         }
 

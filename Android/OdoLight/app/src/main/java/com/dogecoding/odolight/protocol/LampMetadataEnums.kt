@@ -1,43 +1,52 @@
 package com.dogecoding.odolight.protocol
 
+/**
+ * 6-bit packed lamp fixture enum (0..63), wire-exact with `OdoLight::LampFixtureEnum`
+ * in `OdoLightMetadata.h`.
+ */
 enum class LampFixtureEnum(val code: Int, val displayName: String) {
     UNKNOWN(0, "Unknown Fixture"),
-    FLUSH_MOUNT(1, "Flush Mount"),
-    SEMI_FLUSH_MOUNT(2, "Semi-Flush Mount"),
-    RECESSED_DOWNLIGHT(3, "Recessed Downlight"),
-    ADJUSTABLE_GIMBAL_SPOT(4, "Adjustable Gimbal Spot"),
-    TROFFER_OR_PANEL(5, "Troffer or Panel"),
-    HIGH_BAY_OR_LOW_BAY(6, "High Bay or Low Bay"),
-    PENDANT(7, "Pendant"),
-    CHANDELIER(8, "Chandelier"),
-    TRACK_LIGHT(9, "Track Light"),
-    LINEAR_BAR_OR_BATTEN(10, "Linear Bar or Batten"),
-    LED_STRIP_OR_TAPE(11, "LED Strip or Tape"),
-    SHELF_STRIP_LIGHT(12, "Shelf Strip Light"),
-    HEADER_OR_DOOR_STRIP(13, "Header or Door Strip"),
-    PERIMETER_OR_EDGE_STRIP(14, "Perimeter or Edge Strip"),
-    COVE_LIGHT(15, "Cove Light"),
-    UNDER_CABINET_LIGHT(16, "Under Cabinet Light"),
-    TOE_KICK_LIGHT(17, "Toe Kick Light"),
-    WALL_SCONCE(18, "Wall Sconce"),
-    UP_DOWN_WALL_WASHER(19, "Up/Down Wall Washer"),
-    PICTURE_OR_ART_LIGHT(20, "Picture or Art Light"),
-    VANITY_LIGHT(21, "Vanity Light"),
-    BEDREST_OR_READING_LIGHT(22, "Bedrest or Reading Light"),
-    DESK_TASK_LAMP(23, "Desk Task Lamp"),
-    TABLE_OR_BEDSIDE_LAMP(24, "Table or Bedside Lamp"),
-    PORTABLE_LAMP(25, "Portable Lamp"),
-    TORCHIERE_FLOOR_LAMP(26, "Torchiere Floor Lamp"),
-    ARC_FLOOR_LAMP(27, "Arc Floor Lamp"),
-    COLUMN_OR_POLE_FLOOR_LAMP(28, "Column or Pole Floor Lamp"),
-    STEP_OR_PATH_MARKER(29, "Step or Path Marker"),
-    BOLLARD_OR_POST_LIGHT(30, "Bollard or Post Light"),
-    FLOOD_OR_SECURITY_LIGHT(31, "Flood or Security Light"),
-    STRING_OR_FESTOON_LIGHT(32, "String or Festoon Light"),
-    NEON_OR_ACCENT_LIGHT(33, "Neon or Accent Light"),
-    FAN_LIGHT_KIT(34, "Fan Light Kit"),
-    GARDEN_SPIKE_LIGHT(35, "Garden Spike Light"),
-    BULKHEAD_OR_PORCH_LIGHT(36, "Bulkhead or Porch Light");
+
+    // Ceiling (1..9)
+    CEILING_LAMP(1, "Ceiling Lamp"),
+    DOWNLIGHT(2, "Downlight"),
+    SPOTLIGHT(3, "Spotlight"),
+    CEILING_PANEL(4, "Ceiling Panel"),
+    SHOP_LIGHT(5, "Shop Light"),
+    PENDANT(6, "Pendant"),
+    CHANDELIER(7, "Chandelier"),
+    TRACK_LIGHT(8, "Track Light"),
+    CEILING_FAN(9, "Ceiling Fan"),
+
+    // Linear / Strip (10..13)
+    LIGHT_BAR(10, "Light Bar"),
+    LED_STRIP(11, "LED Strip"),
+    BACKLIGHT(12, "Backlight"),
+    UNDER_CABINET(13, "Under Cabinet"),
+
+    // Wall (14..18)
+    WALL_LAMP(14, "Wall Lamp"),
+    UP_DOWN_LIGHT(15, "Up/Down Light"),
+    PICTURE_LIGHT(16, "Picture Light"),
+    MIRROR_LIGHT(17, "Mirror Light"),
+    READING_LAMP(18, "Reading Lamp"),
+
+    // Desk / Table / Floor (19..24)
+    BULB(19, "Bulb"),
+    DESK_LAMP(20, "Desk Lamp"),
+    TABLE_LAMP(21, "Table Lamp"),
+    PORTABLE_LAMP(22, "Portable Lamp"),
+    FLOOR_LAMP(23, "Floor Lamp"),
+    ARC_LAMP(24, "Arc Lamp"),
+
+    // Outdoor / Accent (25..31)
+    STEP_LIGHT(25, "Step Light"),
+    POST_LIGHT(26, "Post Light"),
+    FLOODLIGHT(27, "Floodlight"),
+    STRING_LIGHTS(28, "String Lights"),
+    NEON_LIGHT(29, "Neon Light"),
+    GARDEN_SPIKE(30, "Garden Spike"),
+    PORCH_LIGHT(31, "Porch Light");
 
     companion object {
         fun fromCode(code: Int): LampFixtureEnum =
@@ -48,17 +57,70 @@ enum class LampFixtureEnum(val code: Int, val displayName: String) {
     }
 }
 
+/**
+ * 6-bit packed installation place enum (0..63), wire-exact with `OdoLight::PlaceContextEnum`
+ * in `OdoLightMetadata.h`.
+ */
+enum class PlaceContextEnum(val code: Int, val displayName: String) {
+    UNKNOWN(0, "Unknown Location"),
+
+    // Living (1..7)
+    BEDROOM(1, "Bedroom"),
+    LIVING_ROOM(2, "Living Room"),
+    DINING_ROOM(3, "Dining Room"),
+    KITCHEN(4, "Kitchen"),
+    BATHROOM(5, "Bathroom"),
+    OFFICE(6, "Office"),
+    MEDIA_ROOM(7, "Media Room"),
+
+    // Circulation & Utility (8..18)
+    HALLWAY(8, "Hallway"),
+    ENTRYWAY(9, "Entryway"),
+    STAIRWELL(10, "Stairwell"),
+    CLOSET(11, "Closet"),
+    LAUNDRY(12, "Laundry"),
+    GARAGE(13, "Garage"),
+    WORKSHOP(14, "Workshop"),
+    BASEMENT(15, "Basement"),
+    ATTIC(16, "Attic"),
+    CABINET(17, "Cabinet"),
+    STORAGE(18, "Storage"),
+
+    // Outdoor (19..25)
+    GARDEN(19, "Garden"),
+    PATIO(20, "Patio"),
+    BALCONY(21, "Balcony"),
+    PORCH(22, "Porch"),
+    PATHWAY(23, "Pathway"),
+    DRIVEWAY(24, "Driveway"),
+    FACADE(25, "Facade");
+
+    companion object {
+        fun fromCode(code: Int): PlaceContextEnum =
+            entries.firstOrNull { it.code == code } ?: UNKNOWN
+
+        fun fromStoredName(raw: String?): PlaceContextEnum =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNKNOWN
+    }
+}
+
+/**
+ * 4-bit packed spatial layout enum (0..15), wire-exact with `OdoLight::LampLayoutEnum`
+ * in `OdoLightMetadata.h`.
+ */
 enum class LampLayoutEnum(val code: Int, val displayName: String) {
     UNKNOWN(0, "Unknown Layout"),
     SINGLE(1, "Single"),
-    DUAL_PARALLEL(2, "Dual Parallel"),
-    DUAL_CORNER_L(3, "Dual Corner (L)"),
-    DUAL_OPPOSITE(4, "Dual Opposite"),
-    TRIPLE_OR_CLUSTER(5, "Triple / Cluster"),
-    QUAD_OR_GRID(6, "Quad / Grid"),
-    LINEAR_RUN(7, "Linear Run"),
-    PERIMETER_OR_FULL_RADIUS(8, "Perimeter / Radius"),
-    ARRAY(9, "Array");
+    PARALLEL(2, "Parallel"),
+    OPPOSITE(3, "Opposite"),
+    L_SHAPE(4, "L-Shape"),
+    U_SHAPE(5, "U-Shape"),
+    ROW(6, "Row"),
+    CLUSTER(7, "Cluster"),
+    PERIMETER(8, "Perimeter"),
+    RING(9, "Ring"),
+    TIERED(10, "Tiered"),
+    GRID(11, "Grid");
 
     companion object {
         fun fromCode(code: Int): LampLayoutEnum =
@@ -69,56 +131,16 @@ enum class LampLayoutEnum(val code: Int, val displayName: String) {
     }
 }
 
-enum class PlaceContextEnum(val code: Int, val displayName: String) {
-    UNSPECIFIED(0, "Unspecified Location"),
-    BEDROOM(1, "Bedroom"),
-    LIVING_ROOM(2, "Living Room"),
-    DINING_ROOM(3, "Dining Room"),
-    KITCHEN(4, "Kitchen"),
-    BATHROOM(5, "Bathroom"),
-    HALLWAY_OR_CORRIDOR(6, "Hallway or Corridor"),
-    DOORWAY_OR_HEADER(7, "Doorway or Header"),
-    SHELF_OR_FURNITURE(8, "Shelf or Furniture"),
-    STAIRWELL_OR_LANDING(9, "Stairwell or Landing"),
-    ENTRYWAY_OR_FOYER(10, "Entryway or Foyer"),
-    CLOSET_OR_PANTRY(11, "Closet or Pantry"),
-    STUDY_OR_HOME_OFFICE(12, "Study or Home Office"),
-    GARAGE_OR_WORKSHOP(13, "Garage or Workshop"),
-    BASEMENT_OR_ATTIC(14, "Basement or Attic"),
-    NURSERY_OR_KIDS_ROOM(15, "Nursery or Kids Room"),
-    LOUNGE_OR_MEDIA_ROOM(16, "Lounge or Media Room"),
-    COMMERCIAL_OFFICE(17, "Commercial Office"),
-    RETAIL_OR_SHOWROOM(18, "Retail or Showroom"),
-    HOSPITALITY_OR_LOBBY(19, "Hospitality or Lobby"),
-    HEALTHCARE_OR_WARD(20, "Healthcare or Ward"),
-    FACTORY_OR_ASSEMBLY_BAY(21, "Factory or Assembly Bay"),
-    WAREHOUSE_OR_AISLE(22, "Warehouse or Aisle"),
-    CONTROL_ROOM_OR_CABINET(23, "Control Room or Cabinet"),
-    YARD_OR_GARDEN(24, "Yard or Garden"),
-    PATIO_OR_DECK(25, "Patio or Deck"),
-    PATHWAY_OR_DRIVEWAY(26, "Pathway or Driveway"),
-    FACADE_OR_PERIMETER(27, "Facade or Perimeter"),
-    VEHICLE_OR_CABIN(28, "Vehicle or Cabin");
-
-    companion object {
-        fun fromCode(code: Int): PlaceContextEnum =
-            entries.firstOrNull { it.code == code } ?: UNSPECIFIED
-
-        fun fromStoredName(raw: String?): PlaceContextEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNSPECIFIED
-    }
-}
-
+/**
+ * 3-bit packed color channel capability enum (0..7), wire-exact with `OdoLight::ColorCapabilityEnum`
+ * in `OdoLightMetadata.h`.
+ */
 enum class ColorCapabilityEnum(val code: Int, val displayName: String, val description: String) {
     UNKNOWN(0, "Unknown Color", "Unspecified color capability"),
-    ON_OFF_ONLY(1, "On/Off Only", "Simple non-dimmable switched output"),
-    MONO_COLOR(2, "Mono Color", "Single fixed color"),
-    DUAL_COLOR(3, "Dual Color (CCT)", "Two channels / tunable pair (e.g. Warm White + Cool White)"),
-    RGB(4, "RGB", "Red, green, blue channels"),
-    RGBW(5, "RGBW", "RGB + dedicated white channel"),
-    RGBCW(6, "RGB + Tunable White", "RGB plus dual warm and cool white channels"),
-    ADDRESSABLE_PIXEL(7, "Addressable Pixel", "Individually addressable pixel strip or matrix"),
-    DIMMABLE_MONO(8, "Dimmable Mono Color", "Single fixed color with dimming/brightness control");
+    MONO(1, "Mono", "Single fixed color"),
+    DUAL(2, "Dual", "Two-channel white or dual color"),
+    RGB(3, "RGB", "Red, green, blue channels"),
+    RGBW(4, "RGBW", "RGB + dedicated white channel");
 
     companion object {
         fun fromCode(code: Int): ColorCapabilityEnum =
@@ -129,50 +151,90 @@ enum class ColorCapabilityEnum(val code: Int, val displayName: String, val descr
     }
 }
 
-enum class PowerLifecycleEnum(val code: Int, val displayName: String, val description: String) {
-    UNKNOWN(0, "Unknown Power", "Unspecified power lifecycle"),
-    ALWAYS_POWERED(1, "Always Powered", "Standby / always-on rail ready for commands/events"),
-    HARD_POWERED_ON_DEMAND(2, "Hard Powered On Demand", "Switched / gated rail energized only when active/needed");
+/**
+ * Control capability bitmask flags emitted in CFS `Controller { Flags }` (0 = Power-Switched).
+ * Bit positions are wire-exact with `OdoLight::ControlFlags` in `OdoLightMetadata.h`.
+ */
+enum class ControlFlag(val bit: Int, val displayName: String) {
+    MANUAL(0, "Manual"),
+    AUTOMATIC(1, "Automatic"),
+    IR(2, "IR"),
+    RF(3, "RF"),
+    BLE(4, "BLE"),
+    WIFI(5, "Wi-Fi"),
+    WIRED(6, "Wired");
+
+    val mask: Long get() = 1L shl bit
 
     companion object {
-        fun fromCode(code: Int): PowerLifecycleEnum =
-            entries.firstOrNull { it.code == code } ?: UNKNOWN
+        const val NONE: Long = 0L
 
-        fun fromStoredName(raw: String?): PowerLifecycleEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNKNOWN
+        fun toMask(vararg flags: ControlFlag): Long =
+            flags.fold(0L) { acc, flag -> acc or flag.mask }
+
+        fun fromMask(mask: Long): Set<ControlFlag> =
+            entries.filterTo(LinkedHashSet()) { (mask and it.mask) != 0L }
+
+        fun formatMask(mask: Long): String {
+            if (mask == 0L) return "Power-Switched"
+            val parts = mutableListOf<String>()
+            var knownBits = 0L
+            for (flag in entries) {
+                if ((mask and flag.mask) != 0L) {
+                    parts += flag.displayName
+                    knownBits = knownBits or flag.mask
+                }
+            }
+            val unknown = mask and knownBits.inv()
+            if (unknown != 0L) {
+                parts += "0x%X".format(unknown)
+            }
+            return parts.joinToString(", ")
+        }
     }
 }
 
-enum class ControlModeEnum(val code: Int, val displayName: String, val description: String) {
-    MANUAL_ONLY(0, "Manual Only", "Manual control only"),
-    AUTOMATIC_ONLY(1, "Automatic Only", "Fully automatic control"),
-    MANUAL_AND_AUTOMATIC(2, "Manual & Automatic", "Auto triggers with manual override/fallback");
+/**
+ * Functional sensor capability bitmask flags emitted in CFS `Sensor { Flags }` (0 = None).
+ * Bit positions are wire-exact with `OdoLight::SensorFlags` in `OdoLightMetadata.h`.
+ */
+enum class SensorFlag(val bit: Int, val displayName: String) {
+    MOTION(0, "Motion"),
+    PRESENCE(1, "Presence"),
+    AMBIENT_LIGHT(2, "Ambient Light"),
+    PROXIMITY(3, "Proximity"),
+    TOUCH(4, "Touch"),
+    CONTACT(5, "Contact");
+
+    val mask: Long get() = 1L shl bit
 
     companion object {
-        fun fromCode(code: Int): ControlModeEnum =
-            entries.firstOrNull { it.code == code } ?: MANUAL_ONLY
+        const val NONE: Long = 0L
 
-        fun fromStoredName(raw: String?): ControlModeEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: MANUAL_ONLY
-    }
-}
+        fun toMask(vararg flags: SensorFlag): Long =
+            flags.fold(0L) { acc, flag -> acc or flag.mask }
 
-enum class AutoSensorEnum(val code: Int, val displayName: String) {
-    NONE(0, "None"),
-    PIR(1, "PIR Motion"),
-    RADAR_PRESENCE(2, "mmWave Radar Presence"),
-    CUSTOM_GPIO(3, "Custom GPIO"),
-    PIR_AND_RADAR(4, "PIR & Radar"),
-    MULTI_SENSOR(5, "Multi-Sensor"),
-    AMBIENT_LIGHT(6, "Ambient Light (LDR / Photocell)"),
-    TIME_OF_FLIGHT(7, "Time-of-Flight (ToF Distance)"),
-    ULTRASONIC(8, "Ultrasonic Motion");
+        fun fromMask(mask: Long): Set<SensorFlag> =
+            entries.filterTo(LinkedHashSet()) { (mask and it.mask) != 0L }
 
-    companion object {
-        fun fromCode(code: Int): AutoSensorEnum =
-            entries.firstOrNull { it.code == code } ?: NONE
+        fun hasMotionOrPresence(mask: Long): Boolean =
+            (mask and (MOTION.mask or PRESENCE.mask or PROXIMITY.mask)) != 0L
 
-        fun fromStoredName(raw: String?): AutoSensorEnum =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NONE
+        fun formatMask(mask: Long): String {
+            if (mask == 0L) return "None"
+            val parts = mutableListOf<String>()
+            var knownBits = 0L
+            for (flag in entries) {
+                if ((mask and flag.mask) != 0L) {
+                    parts += flag.displayName
+                    knownBits = knownBits or flag.mask
+                }
+            }
+            val unknown = mask and knownBits.inv()
+            if (unknown != 0L) {
+                parts += "0x%X".format(unknown)
+            }
+            return parts.joinToString(", ")
+        }
     }
 }

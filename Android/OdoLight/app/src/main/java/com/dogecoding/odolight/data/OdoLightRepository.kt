@@ -78,13 +78,52 @@ class OdoLightRepository(
 
     suspend fun seedDemoLampsIfFirstRun() {
         val alreadySeeded = prefs.getBoolean(KEY_DEMO_SEEDED, false)
+        val storedSeedVersion = prefs.getInt(KEY_DEMO_SEED_VERSION, 0)
         if (!alreadySeeded && dao.getTotalLampRowCount() == 0) {
             val now = System.currentTimeMillis()
             dao.upsertLamps(DemoLampSeeder.createDemoLamps(now))
             dao.upsertCaptures(DemoLampSeeder.createDemoCaptures(now))
+            prefs.edit()
+                .putBoolean(KEY_DEMO_SEEDED, true)
+                .putInt(KEY_DEMO_SEED_VERSION, CURRENT_DEMO_SEED_VERSION)
+                .apply()
+            return
+        }
+        if (!alreadySeeded) {
             prefs.edit().putBoolean(KEY_DEMO_SEEDED, true).apply()
-        } else if (!alreadySeeded) {
-            prefs.edit().putBoolean(KEY_DEMO_SEEDED, true).apply()
+        }
+        if (storedSeedVersion < CURRENT_DEMO_SEED_VERSION) {
+            refreshExistingShippedDemoLamps()
+            prefs.edit().putInt(KEY_DEMO_SEED_VERSION, CURRENT_DEMO_SEED_VERSION).apply()
+        }
+    }
+
+    /**
+     * Updates any active (non-deleted) shipped demo lamps and their shipped demo captures
+     * when the demo CFS payload or hardware metadata schema revision changes, without
+     * resurrecting demo lamps the user explicitly deleted.
+     */
+    private suspend fun refreshExistingShippedDemoLamps() {
+        val now = System.currentTimeMillis()
+        val demoLamps = DemoLampSeeder.createDemoLamps(now)
+        val demoCaptures = DemoLampSeeder.createDemoCaptures(now)
+        val refreshedLampIds = HashSet<String>()
+        for (demo in demoLamps) {
+            val existing = dao.getLampById(demo.id)
+            if (existing != null && !existing.isDeleted && existing.isShippedDemo) {
+                dao.upsertLamp(
+                    demo.copy(
+                        iconRef = existing.iconRef,
+                        createdAtEpochMs = existing.createdAtEpochMs,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+                refreshedLampIds += demo.id
+            }
+        }
+        val capturesToRefresh = demoCaptures.filter { it.lampId in refreshedLampIds }
+        if (capturesToRefresh.isNotEmpty()) {
+            dao.upsertCaptures(capturesToRefresh)
         }
     }
 
@@ -94,14 +133,17 @@ class OdoLightRepository(
         val demoCaptures = DemoLampSeeder.createDemoCaptures(now)
         for (demo in demoLamps) {
             val existing = dao.getLampById(demo.id)
-            if (existing == null || existing.isDeleted) {
-                dao.upsertLamp(demo.copy(updatedAtEpochMs = now, isDeleted = false))
-            }
+            dao.upsertLamp(
+                demo.copy(
+                    iconRef = existing?.takeIf { !it.isDeleted }?.iconRef,
+                    createdAtEpochMs = existing?.createdAtEpochMs ?: demo.createdAtEpochMs,
+                    updatedAtEpochMs = now,
+                    isDeleted = false,
+                ),
+            )
         }
-        val existingCaptures = dao.getAllCaptures().map { it.id }.toSet()
-        val missingDemoCaptures = demoCaptures.filter { it.id !in existingCaptures }
-        if (missingDemoCaptures.isNotEmpty()) {
-            dao.upsertCaptures(missingDemoCaptures)
+        if (demoCaptures.isNotEmpty()) {
+            dao.upsertCaptures(demoCaptures)
         }
         notifyLocalMutation()
     }
@@ -279,24 +321,35 @@ class OdoLightRepository(
         val instId = meta?.installationId
         val instName = meta?.installationName?.trim().orEmpty()
 
+        val observedProfileName = report.opticalProfile?.name
         val (resolvedLamp, matchKind) = if (instId != null) {
             val active = dao.findActiveLampByInstallationId(instId)
             if (active != null) {
-                val updated = if (meta != null && (meta.fixture != LampFixtureEnum.UNKNOWN || meta.placeContext != PlaceContextEnum.UNSPECIFIED)) {
-                    val newFix = if (meta.fixture != LampFixtureEnum.UNKNOWN) meta.fixture.name else active.fixtureName
-                    val newLay = if (meta.layout != LampLayoutEnum.SINGLE || active.layoutName == LampLayoutEnum.SINGLE.name) meta.layout.name else active.layoutName
-                    val newPlace = if (meta.placeContext != PlaceContextEnum.UNSPECIFIED) meta.placeContext.name else active.placeContextName
-                    if (newFix != active.fixtureName || newLay != active.layoutName || newPlace != active.placeContextName) {
-                        val modified = active.copy(
-                            fixtureName = newFix,
-                            layoutName = newLay,
-                            placeContextName = newPlace,
-                            updatedAtEpochMs = now,
-                        )
-                        dao.upsertLamp(modified)
-                        modified
-                    } else active
-                } else active
+                val newFix = if (meta.fixture != LampFixtureEnum.UNKNOWN) meta.fixture.name else active.fixtureName
+                val newLay = if (meta.layout != LampLayoutEnum.UNKNOWN) {
+                    meta.layout.name
+                } else {
+                    active.layoutName
+                }
+                val newPlace = if (meta.placeContext != PlaceContextEnum.UNKNOWN) meta.placeContext.name else active.placeContextName
+                val newProfile = observedProfileName ?: active.opticalProfileName
+                val updated = if (newFix != active.fixtureName ||
+                    newLay != active.layoutName ||
+                    newPlace != active.placeContextName ||
+                    newProfile != active.opticalProfileName
+                ) {
+                    val modified = active.copy(
+                        fixtureName = newFix,
+                        layoutName = newLay,
+                        placeContextName = newPlace,
+                        opticalProfileName = newProfile,
+                        updatedAtEpochMs = maxOf(now, active.updatedAtEpochMs + 1L),
+                    )
+                    dao.upsertLamp(modified)
+                    modified
+                } else {
+                    active
+                }
                 updated to LampMatchKind.MATCHED_EXISTING
             } else {
                 val previous = dao.findAnyLampByInstallationId(instId)
@@ -310,13 +363,14 @@ class OdoLightRepository(
                     name = displayName,
                     location = previous?.location.orEmpty(),
                     lampType = LampType.GENERIC_LAMP.name,
-                    fixtureName = meta?.fixture?.name ?: LampFixtureEnum.UNKNOWN.name,
-                    layoutName = meta?.layout?.name ?: LampLayoutEnum.SINGLE.name,
-                    placeContextName = meta?.placeContext?.name ?: PlaceContextEnum.UNSPECIFIED.name,
-                    hardwareSummary = "ID $canonicalId · Format ${InstallationRecordFormats.formatHex(meta?.recordFormat ?: 0)}",
+                    fixtureName = meta.fixture.name,
+                    layoutName = meta.layout.name,
+                    placeContextName = meta.placeContext.name,
+                    hardwareSummary = "ID $canonicalId · Format ${InstallationRecordFormats.formatHex(meta.recordFormat)}",
                     notes = previous?.notes?.takeIf { it.isNotBlank() }
                         ?: "Discovered via OdoLight OpticalOutput stream.",
-                    preferredBlobLayout = BlobLayoutPreset.HORIZONTAL_STRIP.name,
+                    preferredBlobLayout = previous?.preferredBlobLayout ?: BlobLayoutPreset.HORIZONTAL_STRIP.name,
+                    opticalProfileName = observedProfileName ?: previous?.opticalProfileName,
                     iconRef = null,
                     accentColorHex = LampType.GENERIC_LAMP.defaultAccentHex,
                     isShippedDemo = false,
@@ -336,11 +390,12 @@ class OdoLightRepository(
                 location = "",
                 lampType = LampType.CUSTOM.name,
                 fixtureName = meta?.fixture?.name ?: LampFixtureEnum.UNKNOWN.name,
-                layoutName = meta?.layout?.name ?: LampLayoutEnum.SINGLE.name,
-                placeContextName = meta?.placeContext?.name ?: PlaceContextEnum.UNSPECIFIED.name,
+                layoutName = meta?.layout?.name ?: LampLayoutEnum.UNKNOWN.name,
+                placeContextName = meta?.placeContext?.name ?: PlaceContextEnum.UNKNOWN.name,
                 hardwareSummary = "Captured via OpticalOutput",
                 notes = "",
                 preferredBlobLayout = BlobLayoutPreset.HORIZONTAL_STRIP.name,
+                opticalProfileName = observedProfileName,
                 iconRef = null,
                 accentColorHex = LampType.CUSTOM.defaultAccentHex,
                 isShippedDemo = false,
@@ -467,5 +522,7 @@ class OdoLightRepository(
     companion object {
         private const val PREFS_NAME = "odolight_app_prefs"
         private const val KEY_DEMO_SEEDED = "demo_lamps_seeded_v1"
+        private const val KEY_DEMO_SEED_VERSION = "demo_lamps_seed_version"
+        private const val CURRENT_DEMO_SEED_VERSION = 2
     }
 }

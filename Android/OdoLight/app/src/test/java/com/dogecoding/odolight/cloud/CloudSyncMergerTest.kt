@@ -252,4 +252,40 @@ class CloudSyncMergerTest {
         assertEquals(550L, unpacked!!.lamp.historyClearedAtEpochMs)
         assertTrue(unpacked.captures.isEmpty())
     }
+
+    @Test
+    fun lampZipAndMergePreserveOpticalProfileName() {
+        val localWithProfile = lamp(
+            id = "0xABCDEF01",
+            installationId = 0xABCDEF01L,
+            name = "Desk RGB Bar",
+            createdAt = 100L,
+            updatedAt = 500L,
+        ).copy(opticalProfileName = "RGB_4")
+
+        val zipBytes = CloudSyncMerger.packLampZip(
+            installationKey = "0xABCDEF01",
+            lamp = localWithProfile,
+            captures = emptyList(),
+            iconJpegBytes = null,
+            nowEpochMs = 500L,
+        )
+        val unpacked = CloudSyncMerger.unpackLampZip(zipBytes)
+        assertNotNull(unpacked)
+        assertEquals("RGB_4", unpacked!!.lamp.opticalProfileName)
+
+        // Newer remote metadata edit without opticalProfileName should not erase the known profile.
+        val remoteEditedWithoutProfile = lamp(
+            id = "0xABCDEF01",
+            installationId = 0xABCDEF01L,
+            name = "Desk RGB Bar (Renamed)",
+            createdAt = 100L,
+            updatedAt = 800L,
+        ).copy(opticalProfileName = null)
+
+        val merged = CloudSyncMerger.mergeLamp(localWithProfile, remoteEditedWithoutProfile)
+        assertNotNull(merged)
+        assertEquals("Desk RGB Bar (Renamed)", merged!!.name)
+        assertEquals("RGB_4", merged.opticalProfileName)
+    }
 }

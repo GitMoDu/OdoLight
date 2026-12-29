@@ -7,8 +7,16 @@ import com.dogecoding.odolight.data.DemoLampSeeder
 import com.dogecoding.odolight.data.LampDetail
 import com.dogecoding.odolight.data.db.LampEntity
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
+import com.dogecoding.odolight.protocol.ColorCapabilityEnum
+import com.dogecoding.odolight.protocol.ControlFlag
+import com.dogecoding.odolight.protocol.HardwareDescriptorCodec
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.InstallationReportCodec
+import com.dogecoding.odolight.protocol.LampFixtureEnum
+import com.dogecoding.odolight.protocol.LampLayoutEnum
+import com.dogecoding.odolight.protocol.OdoLightCfsReportEncoder
+import com.dogecoding.odolight.protocol.PlaceContextEnum
+import com.dogecoding.odolight.protocol.SensorFlag
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.util.Base64
@@ -39,36 +47,40 @@ class LampReportUiParserTest {
         val profileMap = ui.installationProfile.associate { it.label to it.value }
         val profileIcons = ui.installationProfile.associate { it.label to it.icon }
         assertThat(profileMap["Locale"]).isEqualTo("Living Room")
-        assertThat(profileMap["Fixture"]).isEqualTo("Shelf Strip Light")
-        assertThat(profileMap["Strip Layout"]).isEqualTo("Single")
+        assertThat(profileMap["Fixture"]).isEqualTo("LED Strip")
+        assertThat(profileMap["Layout"]).isEqualTo("Single")
         assertThat(profileMap["Color"]).isEqualTo("RGBW")
-        assertThat(profileMap["Automation Sensor"]).isEqualTo("PIR Motion")
-        assertThat(profileMap["Power Lifecycle"]).isEqualTo("Always Powered")
-        assertThat(profileMap["Control Mode"]).isEqualTo("Manual & Automatic")
+        assertThat(profileMap["Output"]).isEqualTo("Dimmable · Multi-Emitter")
+        assertThat(profileMap["Sensors"]).isEqualTo("Motion")
+        assertThat(profileMap["Control"]).isEqualTo("Manual, Automatic")
         assertThat(profileIcons["Color"]).isEqualTo(MetricIcon.COLOR)
-        assertThat(profileIcons["Automation Sensor"]).isEqualTo(MetricIcon.SENSOR)
-        assertThat(profileIcons["Power Lifecycle"]).isEqualTo(MetricIcon.POWER)
-        assertThat(profileIcons["Control Mode"]).isEqualTo(MetricIcon.CONTROL)
+        assertThat(profileIcons["Sensors"]).isEqualTo(MetricIcon.SENSOR)
+        assertThat(profileIcons["Control"]).isEqualTo(MetricIcon.CONTROL)
 
-        // Installation-Specific Metrics (Light Activity without duplicating common base fields)
-        assertThat(ui.specificGroups).hasSize(1)
-        val lightGroup = ui.specificGroups.first()
+        // Installation-Specific Metrics (split Light Activity and Sensor without duplicating common base fields)
+        assertThat(ui.specificGroups).hasSize(2)
+        val lightGroup = ui.specificGroups[0]
         assertThat(lightGroup.title).isEqualTo("Light Activity")
         assertThat(lightGroup.icon).isEqualTo(MetricIcon.LIGHT)
-        assertThat(lightGroup.items).hasSize(2)
+        assertThat(lightGroup.items).hasSize(1)
         assertThat(lightGroup.items[0].label).isEqualTo("Active Time")
         assertThat(lightGroup.items[0].value).isEqualTo("1d 8h 54m")
         assertThat(lightGroup.items[0].icon).isEqualTo(MetricIcon.UPTIME)
         assertThat(lightGroup.items[0].secondaryNote).isEqualTo("19.6% of total uptime")
         assertThat(lightGroup.items[0].progressRatio).isWithin(0.01f).of(0.196f)
-        assertThat(lightGroup.items[1].label).isEqualTo("Presence Triggers")
-        assertThat(lightGroup.items[1].value).isEqualTo("148")
-        assertThat(lightGroup.items[1].icon).isEqualTo(MetricIcon.SENSOR)
+
+        val sensorGroup = ui.specificGroups[1]
+        assertThat(sensorGroup.title).isEqualTo("Sensor")
+        assertThat(sensorGroup.icon).isEqualTo(MetricIcon.SENSOR)
+        assertThat(sensorGroup.items).hasSize(1)
+        assertThat(sensorGroup.items[0].label).isEqualTo("Detections")
+        assertThat(sensorGroup.items[0].value).isEqualTo("148")
+        assertThat(sensorGroup.items[0].icon).isEqualTo(MetricIcon.SENSOR)
 
         // Capture history summary line is human-readable
         val decoded = InstallationReportCodec.decode(captures.first().installationPayloadBytes())
         val summary = LampReportUiParser.summarizeCaptureSpecifics(captures.first(), decoded)
-        assertThat(summary).isEqualTo("Light Activity — Active Time: 1d 8h 54m • Presence Triggers: 148")
+        assertThat(summary).isEqualTo("Light Activity — Active Time: 1d 8h 54m • +1 more")
     }
 
     @Test
@@ -76,19 +88,36 @@ class LampReportUiParserTest {
         val encoder = CompactFieldStreamEncoder()
         encoder.writeVersion(1uL)
 
-        // Pure hardware metadata wrappers (firmware OdoLightReport.h style) -> should NOT duplicate into specificGroups
+        // Compact hardware metadata wrappers (firmware OdoLightReport.h style) -> should NOT duplicate into specificGroups
         encoder.beginStructure(CfsConcept.ID)
         encoder.writeUnsigned(CfsNumeric.CODE, 0x7F3D5EBFL.toULong())
         encoder.writeUnsigned(CfsNumeric.VERSION, 1uL)
         encoder.endStructure()
 
         encoder.beginStructure(CfsConcept.INSTALLATION)
-        encoder.writeUnsigned(CfsNumeric.FLAGS, 0x11223344uL)
+        encoder.writeUnsigned(CfsNumeric.CODE, 0x11223344uL)
         encoder.writeText("Bench Light")
         encoder.endStructure()
 
-        encoder.beginStructure(CfsConcept.COLOR)
-        encoder.writeUnsigned(CfsNumeric.CODE, 5uL) // RGBW
+        encoder.beginStructure(CfsConcept.HARDWARE)
+        encoder.writeByteArray(
+            HardwareDescriptorCodec.pack(
+                fixture = LampFixtureEnum.LIGHT_BAR,
+                dimmable = true,
+                multiEmitter = false,
+                placeContext = PlaceContextEnum.WORKSHOP,
+                layout = LampLayoutEnum.SINGLE,
+                colorCapability = ColorCapabilityEnum.RGBW,
+            ),
+        )
+        encoder.endStructure()
+
+        encoder.beginStructure(CfsConcept.CONTROLLER)
+        encoder.writeUnsigned(CfsNumeric.FLAGS, ControlFlag.toMask(ControlFlag.MANUAL).toULong())
+        encoder.endStructure()
+
+        encoder.beginStructure(CfsConcept.SENSOR)
+        encoder.writeUnsigned(CfsNumeric.FLAGS, SensorFlag.toMask(SensorFlag.TOUCH).toULong())
         encoder.endStructure()
 
         // Base Odometer
@@ -166,5 +195,59 @@ class LampReportUiParserTest {
         assertThat(ui.specificGroups[2].icon).isEqualTo(MetricIcon.CONTROL)
         assertThat(buttonItems["Presses"]).isEqualTo("42")
         assertThat(ui.specificGroups[2].items.first().icon).isEqualTo(MetricIcon.CONTROL)
+    }
+
+    @Test
+    fun buildDetailUi_rendersAppDefinedControllerExtrasWithoutDuplicatingFlags() {
+        val payload = OdoLightCfsReportEncoder.encodeCfsReport(
+            installationId = 0x22334455L,
+            installationName = "BLE Hall Lamp",
+            bootCounter = 2uL,
+            upTimeSeconds = 1_200uL,
+            fixture = LampFixtureEnum.LED_STRIP,
+            controlFlags = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.BLE),
+            controllerExtraWriter = {
+                beginStructure(CfsConcept.BLE)
+                writeText("HallLamp-BLE")
+                writeByteArray(byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte(), 0xFF.toByte()))
+                endStructure()
+            },
+        )
+
+        val lamp = LampEntity(
+            id = "0x22334455",
+            installationId = 0x22334455L,
+            name = "BLE Hall Lamp",
+            location = "Hallway",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 1L,
+        )
+        val capture = OdometryCaptureEntity(
+            id = "cap-ble-1",
+            lampId = lamp.id,
+            capturedAtEpochMs = 2L,
+            recordVersion = 1,
+            recordFormat = InstallationRecordFormats.CFS_DOCUMENT_V1,
+            startDateIso = null,
+            bootCounter = 2L,
+            upTimeSeconds = 1_200L,
+            installationPayloadBase64 = Base64.getEncoder().encodeToString(payload),
+            rawFrameBase64 = "",
+            linkCrcValid = true,
+            recordChecksumValid = true,
+            isDemo = false,
+            syncedToCloud = false,
+        )
+
+        val ui = LampReportUiParser.buildDetailUi(LampDetail(lamp, listOf(capture)))
+
+        val profileMap = ui.installationProfile.associate { it.label to it.value }
+        assertThat(profileMap["Control"]).isEqualTo("Manual, BLE")
+
+        // Flags is omitted from specificGroups; the app-defined BLE section inside Controller is rendered.
+        assertThat(ui.specificGroups).hasSize(1)
+        val bleGroup = ui.specificGroups.single()
+        assertThat(bleGroup.title).isEqualTo("BLE")
+        assertThat(bleGroup.items.map { it.value }).contains("HallLamp-BLE")
     }
 }

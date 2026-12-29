@@ -2,6 +2,7 @@ package com.dogecoding.odolight.data.db
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
@@ -24,11 +25,16 @@ data class LampEntity(
     val notes: String = "",
     val preferredBlobLayout: String = BlobLayoutPreset.HORIZONTAL_STRIP.name,
     /**
+     * Last observed SmokeSignals [OpticalProfile] name (e.g. `RGB_4`, `LANES_1`), persisted so
+     * re-scanning this lamp from its detail screen starts with its known optical lane shape.
+     */
+    val opticalProfileName: String? = null,
+    /**
      * Self-describing hardware attributes for dynamic layerable icon rendering.
      */
     val fixtureName: String = LampFixtureEnum.UNKNOWN.name,
     val layoutName: String = LampLayoutEnum.SINGLE.name,
-    val placeContextName: String = PlaceContextEnum.UNSPECIFIED.name,
+    val placeContextName: String = PlaceContextEnum.UNKNOWN.name,
     /**
      * Icon reference:
      * - `null`: default dynamic layerable lamp icon
@@ -59,6 +65,11 @@ data class LampEntity(
     fun resolvedBlobLayout(): BlobLayoutPreset =
         BlobLayoutPreset.entries.firstOrNull { it.name.equals(preferredBlobLayout, ignoreCase = true) }
             ?: BlobLayoutPreset.HORIZONTAL_STRIP
+
+    fun resolvedOpticalProfile(): OpticalProfile? =
+        opticalProfileName?.let { raw ->
+            OpticalProfile.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        }
 
     fun localIconFileName(): String? =
         iconRef?.takeIf { it.startsWith(FILE_PREFIX) }?.removePrefix(FILE_PREFIX)

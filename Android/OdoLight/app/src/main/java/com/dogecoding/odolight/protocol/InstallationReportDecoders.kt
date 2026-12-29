@@ -83,77 +83,61 @@ object InstallationReportCodec {
 }
 
 /**
- * OdoLight Consumer Scalar Extension Codes (band 192..255) for CFS Installation Reports.
- */
-object OdoLightCfsNumeric {
-    const val LAMP_FIXTURE = 192
-    const val LAMP_LAYOUT = 193
-    const val PLACE_CONTEXT = 194
-    const val COLOR_CAPABILITY = 195
-    const val POWER_LIFECYCLE = 196
-    const val CONTROL_MODE = 197
-    const val AUTO_SENSOR = 198
-}
-
-/**
- * Bitwise packing & unpacking helper for 32-bit hardware metadata flags.
+ * 3-byte compact physical hardware descriptor codec emitted inside CFS `Hardware { ByteArray(3) }`,
+ * wire-exact with `OdoLight::HardwareDescriptor` in `OdoLightMetadata.h`:
  *
- * Bit Allocations:
- * - Bits  0..5  (6 bits): LampFixtureEnum     (max 64 values)
- * - Bits  6..9  (4 bits): LampLayoutEnum      (max 16 values)
- * - Bits 10..15 (6 bits): PlaceContextEnum    (max 64 values)
- * - Bits 16..19 (4 bits): ColorCapabilityEnum (max 16 values)
- * - Bits 20..22 (3 bits): PowerLifecycleEnum  (max 8 values)
- * - Bits 23..25 (3 bits): ControlModeEnum     (max 8 values)
- * - Bits 26..29 (4 bits): AutoSensorEnum      (max 16 values)
- * - Bits 30..31 (2 bits): Reserved
+ * - Byte 0: `[7: MultiEmitter] [6: Dimmable] [5..0: Fixture (6b)]`
+ * - Byte 1: `[7..6: Reserved]                [5..0: Place   (6b)]`
+ * - Byte 2: `[7: Reserved]     [6..4: Color (3b)] [3..0: Layout (4b)]`
  */
-object HardwareMetadataBitfield {
+object HardwareDescriptorCodec {
+    const val PACKED_SIZE = 3
+
+    data class Decoded(
+        val fixture: LampFixtureEnum,
+        val dimmable: Boolean,
+        val multiEmitter: Boolean,
+        val placeContext: PlaceContextEnum,
+        val layout: LampLayoutEnum,
+        val colorCapability: ColorCapabilityEnum,
+    )
 
     fun pack(
         fixture: LampFixtureEnum,
-        layout: LampLayoutEnum,
+        dimmable: Boolean,
+        multiEmitter: Boolean,
         placeContext: PlaceContextEnum,
+        layout: LampLayoutEnum,
         colorCapability: ColorCapabilityEnum,
-        powerLifecycle: PowerLifecycleEnum,
-        controlMode: ControlModeEnum,
-        autoSensor: AutoSensorEnum,
-    ): Long {
-        var packed = 0L
-        packed = packed or ((fixture.code.toLong() and 0x3FL) shl 0)
-        packed = packed or ((layout.code.toLong() and 0x0FL) shl 6)
-        packed = packed or ((placeContext.code.toLong() and 0x3FL) shl 10)
-        packed = packed or ((colorCapability.code.toLong() and 0x0FL) shl 16)
-        packed = packed or ((powerLifecycle.code.toLong() and 0x07L) shl 20)
-        packed = packed or ((controlMode.code.toLong() and 0x07L) shl 23)
-        packed = packed or ((autoSensor.code.toLong() and 0x0FL) shl 26)
-        return packed
+    ): ByteArray {
+        val b0 = (fixture.code and 0x3F) or
+            (if (dimmable) 0x40 else 0) or
+            (if (multiEmitter) 0x80 else 0)
+        val b1 = placeContext.code and 0x3F
+        val b2 = (layout.code and 0x0F) or
+            ((colorCapability.code and 0x07) shl 4)
+        return byteArrayOf(b0.toByte(), b1.toByte(), b2.toByte())
     }
 
-    fun unpackFixture(packed: Long): LampFixtureEnum =
-        LampFixtureEnum.fromCode(((packed shr 0) and 0x3FL).toInt())
-
-    fun unpackLayout(packed: Long): LampLayoutEnum =
-        LampLayoutEnum.fromCode(((packed shr 6) and 0x0FL).toInt())
-
-    fun unpackPlaceContext(packed: Long): PlaceContextEnum =
-        PlaceContextEnum.fromCode(((packed shr 10) and 0x3FL).toInt())
-
-    fun unpackColorCapability(packed: Long): ColorCapabilityEnum =
-        ColorCapabilityEnum.fromCode(((packed shr 16) and 0x0FL).toInt())
-
-    fun unpackPowerLifecycle(packed: Long): PowerLifecycleEnum =
-        PowerLifecycleEnum.fromCode(((packed shr 20) and 0x07L).toInt())
-
-    fun unpackControlMode(packed: Long): ControlModeEnum =
-        ControlModeEnum.fromCode(((packed shr 23) and 0x07L).toInt())
-
-    fun unpackAutoSensor(packed: Long): AutoSensorEnum =
-        AutoSensorEnum.fromCode(((packed shr 26) and 0x0FL).toInt())
+    fun unpack(bytes: ByteArray): Decoded? {
+        if (bytes.size < PACKED_SIZE) return null
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        return Decoded(
+            fixture = LampFixtureEnum.fromCode(b0 and 0x3F),
+            dimmable = (b0 and 0x40) != 0,
+            multiEmitter = (b0 and 0x80) != 0,
+            placeContext = PlaceContextEnum.fromCode(b1 and 0x3F),
+            layout = LampLayoutEnum.fromCode(b2 and 0x0F),
+            colorCapability = ColorCapabilityEnum.fromCode((b2 ushr 4) and 0x07),
+        )
+    }
 }
 
 /**
  * Tools for building auto-descriptive CompactFieldStream (CFS) installation reports for OdoLight lamps.
+ * Produces the wire-exact layout emitted by `OdoLight::InstallationReport` in `OdoLightReport.h`.
  */
 object OdoLightCfsReportEncoder {
 
@@ -194,6 +178,9 @@ object OdoLightCfsReportEncoder {
                     is CompactFieldStreamDocument.CfsNode.Bytes -> {
                         encoder.writeByteArray(node.data)
                     }
+                    is CompactFieldStreamDocument.CfsNode.LogEntries -> {
+                        encoder.writeLogEntries(node.entries)
+                    }
                 }
             }
         }
@@ -212,19 +199,21 @@ object OdoLightCfsReportEncoder {
         upTimeSeconds: ULong,
         startDate: TextDate? = null,
         fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
-        layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
-        placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+        dimmable: Boolean = false,
+        multiEmitter: Boolean = false,
+        placeContext: PlaceContextEnum = PlaceContextEnum.UNKNOWN,
+        layout: LampLayoutEnum = LampLayoutEnum.UNKNOWN,
         colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
-        powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
-        controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
-        autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
+        controlFlags: Long = ControlFlag.NONE,
+        sensorFlags: Long = SensorFlag.NONE,
         activeSeconds: ULong? = null,
         presenceCount: ULong? = null,
+        controllerExtraWriter: (CompactFieldStreamEncoder.() -> Unit)? = null,
     ): ByteArray {
         val encoder = CompactFieldStreamEncoder()
         encoder.writeVersion(1uL)
 
-        // Document Signature Structure
+        // 1. Document Signature Structure
         if (documentId != 0L) {
             encoder.beginStructure(CfsConcept.ID)
             encoder.writeUnsigned(CfsNumeric.CODE, documentId.toULong())
@@ -234,31 +223,42 @@ object OdoLightCfsReportEncoder {
             encoder.endStructure()
         }
 
-        // Device / Installation identity and bitpacked hardware metadata structure
-        if (installationId != null || !installationName.isNullOrBlank() || fixture != LampFixtureEnum.UNKNOWN) {
-            encoder.beginStructure(CfsConcept.INSTALLATION)
-            installationId?.let { id ->
-                encoder.writeUnsigned(CfsNumeric.CODE, id.toULong())
+        // 2. Installation Identity Structure
+        encoder.beginStructure(CfsConcept.INSTALLATION)
+        encoder.writeUnsigned(CfsNumeric.CODE, (installationId ?: 0L).toULong())
+        if (!installationName.isNullOrBlank()) {
+            encoder.writeText(installationName)
+        }
+        encoder.endStructure()
+
+        // 3. Compact 3-byte Hardware Descriptor + optional root Controller & Sensor Flags
+        val packedHardware = HardwareDescriptorCodec.pack(
+            fixture = fixture,
+            dimmable = dimmable,
+            multiEmitter = multiEmitter,
+            placeContext = placeContext,
+            layout = layout,
+            colorCapability = colorCapability,
+        )
+        encoder.beginStructure(CfsConcept.HARDWARE)
+        encoder.writeByteArray(packedHardware)
+        encoder.endStructure()
+
+        if (controlFlags != ControlFlag.NONE || controllerExtraWriter != null) {
+            encoder.beginStructure(CfsConcept.CONTROLLER)
+            if (controlFlags != ControlFlag.NONE) {
+                encoder.writeUnsigned(CfsNumeric.FLAGS, controlFlags.toULong())
             }
-            if (!installationName.isNullOrBlank()) {
-                encoder.writeText(installationName)
-            }
-            val packedMeta = HardwareMetadataBitfield.pack(
-                fixture = fixture,
-                layout = layout,
-                placeContext = placeContext,
-                colorCapability = colorCapability,
-                powerLifecycle = powerLifecycle,
-                controlMode = controlMode,
-                autoSensor = autoSensor,
-            )
-            if (packedMeta != 0L) {
-                encoder.writeUnsigned(CfsNumeric.FLAGS, packedMeta.toULong())
-            }
+            controllerExtraWriter?.invoke(encoder)
+            encoder.endStructure()
+        }
+        if (sensorFlags != SensorFlag.NONE) {
+            encoder.beginStructure(CfsConcept.SENSOR)
+            encoder.writeUnsigned(CfsNumeric.FLAGS, sensorFlags.toULong())
             encoder.endStructure()
         }
 
-        // Odometry base structure
+        // 4. Odometry base structure
         encoder.beginStructure(CfsConcept.ODOMETER)
         encoder.beginStructure(CfsConcept.BOOT)
         encoder.writeUnsigned(CfsNumeric.COUNTER, bootCounter)
@@ -271,10 +271,14 @@ object OdoLightCfsReportEncoder {
             )
         }
 
-        if (activeSeconds != null || presenceCount != null) {
+        activeSeconds?.let {
             encoder.beginStructure(CfsConcept.LIGHT)
-            activeSeconds?.let { encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, it) }
-            presenceCount?.let { encoder.writeUnsigned(CfsNumeric.COUNTER, it) }
+            encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, it)
+            encoder.endStructure()
+        }
+        presenceCount?.let {
+            encoder.beginStructure(CfsConcept.SENSOR)
+            encoder.writeUnsigned(CfsNumeric.COUNTER, it)
             encoder.endStructure()
         }
 
@@ -285,9 +289,11 @@ object OdoLightCfsReportEncoder {
     }
 }
 
-
-private fun CompactFieldStreamDocument.CfsNode.Structure.findNumericByCode(code: Int): CompactFieldStreamDocument.CfsNode.Numeric? =
-    children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>().firstOrNull { it.code == code }
+private fun CompactFieldStreamDocument.findRootStructure(
+    concept: CfsConcept,
+): CompactFieldStreamDocument.CfsNode.Structure? =
+    children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Structure>()
+        .firstOrNull { it.concept == concept }
 
 /**
  * Decoder tools for parsing and extracting base metadata & fields from CFS installation reports.
@@ -305,14 +311,13 @@ object OdoLightCfsReportDecoder {
     }
 
     fun extractMetadata(doc: CompactFieldStreamDocument): InstallationReportMetadata? {
-        val idStruct = doc.findFirstStructure(CfsConcept.ID)
-        val instStruct = doc.findFirstStructure(CfsConcept.INSTALLATION)
-            ?: doc.findFirstStructure(CfsConcept.DEVICE)
+        val idStruct = doc.findRootStructure(CfsConcept.ID)
+        val instStruct = doc.findRootStructure(CfsConcept.INSTALLATION)
+            ?: doc.findRootStructure(CfsConcept.DEVICE)
             ?: idStruct
-
-        val hwStruct = doc.findFirstStructure(CfsConcept.HARDWARE)
-            ?: doc.findFirstStructure(CfsConcept.CONFIG)
-            ?: instStruct
+        val hwStruct = doc.findRootStructure(CfsConcept.HARDWARE)
+        val controllerStruct = doc.findRootStructure(CfsConcept.CONTROLLER)
+        val sensorStruct = doc.findRootStructure(CfsConcept.SENSOR)
 
         val docIdVal = idStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toLong()
             ?: instStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toLong()
@@ -323,57 +328,25 @@ object OdoLightCfsReportDecoder {
             ?: InstallationReportMetadata.DEFAULT_SCHEMA_VERSION
 
         val idVal = instStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()
-            ?: instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.UNSIGNED)?.asUnsigned()
             ?: instStruct?.findFirstNumeric(CfsNumeric.COUNTER)?.asUnsigned()
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Numeric>()
-                .firstOrNull { it.code == CfsNumeric.CODE.code || it.code == CfsNumeric.FLAGS.code }?.asUnsigned()
+                .firstOrNull { it.code == CfsNumeric.CODE.code }?.asUnsigned()
 
         val nameVal = instStruct?.findFirstText()?.text
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Text>().firstOrNull()?.text
 
-        val chanStruct = doc.findFirstStructure(CfsConcept.CHANNEL)
-        val zoneStruct = doc.findFirstStructure(CfsConcept.ZONE)
+        val decodedHw = hwStruct?.findFirstBytes()?.data?.let { HardwareDescriptorCodec.unpack(it) }
+        val controlFlagsVal = controllerStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toLong()
+            ?: ControlFlag.NONE
+        val controllerExtrasVal = controllerStruct?.children?.filterNot { child ->
+            child is CompactFieldStreamDocument.CfsNode.Numeric && child.code == CfsNumeric.FLAGS.code
+        } ?: emptyList()
+        val sensorFlagsVal = sensorStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toLong()
+            ?: SensorFlag.NONE
 
-        val packedFlags = instStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toLong()
-            ?: instStruct?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toLong()
-            ?: 0L
-
-        val fixtureVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackFixture(packedFlags) else LampFixtureEnum.fromCode(
-            hwStruct?.findNumericByCode(OdoLightCfsNumeric.LAMP_FIXTURE)?.asUnsigned()?.toInt()
-                ?: hwStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
-                ?: 0
-        )
-        val layoutVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackLayout(packedFlags) else LampLayoutEnum.fromCode(
-            chanStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
-                ?: hwStruct?.findNumericByCode(OdoLightCfsNumeric.LAMP_LAYOUT)?.asUnsigned()?.toInt()
-                ?: hwStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toInt()
-                ?: 0
-        )
-        val placeVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackPlaceContext(packedFlags) else PlaceContextEnum.fromCode(
-            zoneStruct?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
-                ?: hwStruct?.findNumericByCode(OdoLightCfsNumeric.PLACE_CONTEXT)?.asUnsigned()?.toInt()
-                ?: hwStruct?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt()
-                ?: 0
-        )
-        val colorVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackColorCapability(packedFlags) else ColorCapabilityEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.COLOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
-        )
-        val powerVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackPowerLifecycle(packedFlags) else PowerLifecycleEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
-                ?: doc.findFirstStructure(CfsConcept.POWER)?.findFirstNumeric(CfsNumeric.STATUS)?.asUnsigned()?.toInt()
-                ?: 0
-        )
-        val controlVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackControlMode(packedFlags) else ControlModeEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt()
-                ?: doc.findFirstStructure(CfsConcept.MODE)?.findFirstNumeric(CfsNumeric.INDEX)?.asUnsigned()?.toInt()
-                ?: 0
-        )
-        val sensorVal = if (packedFlags != 0L) HardwareMetadataBitfield.unpackAutoSensor(packedFlags) else AutoSensorEnum.fromCode(
-            doc.findFirstStructure(CfsConcept.SENSOR)?.findFirstNumeric(CfsNumeric.CODE)?.asUnsigned()?.toInt() ?: 0
-        )
-
-        if (idVal == null && nameVal.isNullOrBlank() && fixtureVal == LampFixtureEnum.UNKNOWN) {
+        val fixtureVal = decodedHw?.fixture ?: LampFixtureEnum.UNKNOWN
+        if (idVal == null && nameVal.isNullOrBlank() && decodedHw == null) {
             return null
         }
 
@@ -384,12 +357,14 @@ object OdoLightCfsReportDecoder {
             installationName = nameVal,
             recordFormat = InstallationRecordFormats.CFS_DOCUMENT_V1,
             fixture = fixtureVal,
-            layout = layoutVal,
-            placeContext = placeVal,
-            colorCapability = colorVal,
-            powerLifecycle = powerVal,
-            controlMode = controlVal,
-            autoSensor = sensorVal,
+            dimmable = decodedHw?.dimmable ?: false,
+            multiEmitter = decodedHw?.multiEmitter ?: false,
+            placeContext = decodedHw?.placeContext ?: PlaceContextEnum.UNKNOWN,
+            layout = decodedHw?.layout ?: LampLayoutEnum.UNKNOWN,
+            colorCapability = decodedHw?.colorCapability ?: ColorCapabilityEnum.UNKNOWN,
+            controlFlags = controlFlagsVal,
+            sensorFlags = sensorFlagsVal,
+            controllerExtras = controllerExtrasVal,
         )
     }
 
@@ -432,7 +407,6 @@ object OdoLightCfsReportDecoder {
         )
     }
 }
-
 
 fun formatDurationSeconds(totalSeconds: ULong): String {
     if (totalSeconds == 0uL) return "0s"

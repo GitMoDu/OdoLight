@@ -6,17 +6,16 @@ import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
 import com.dogecoding.odolight.data.db.LampEntity
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
-import com.dogecoding.odolight.protocol.AutoSensorEnum
 import com.dogecoding.odolight.protocol.CapturedInstallationReport
 import com.dogecoding.odolight.protocol.ColorCapabilityEnum
-import com.dogecoding.odolight.protocol.ControlModeEnum
+import com.dogecoding.odolight.protocol.ControlFlag
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
 import com.dogecoding.odolight.protocol.LampType
 import com.dogecoding.odolight.protocol.OdoLightCfsReportEncoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
-import com.dogecoding.odolight.protocol.PowerLifecycleEnum
+import com.dogecoding.odolight.protocol.SensorFlag
 import java.util.Base64
 
 /**
@@ -36,7 +35,7 @@ object DemoLampSeeder {
             name = "Demo Lamp",
             location = "Showcase",
             lampType = LampType.GENERIC_LAMP.name,
-            fixtureName = LampFixtureEnum.SHELF_STRIP_LIGHT.name,
+            fixtureName = LampFixtureEnum.LED_STRIP.name,
             layoutName = LampLayoutEnum.SINGLE.name,
             placeContextName = PlaceContextEnum.LIVING_ROOM.name,
             hardwareSummary = "Sample OdoLight installation",
@@ -58,13 +57,14 @@ object DemoLampSeeder {
             bootCounter = 12uL,
             upTimeSeconds = 604_800uL,
             startDate = TextDate(2026, 10, 31),
-            fixture = LampFixtureEnum.SHELF_STRIP_LIGHT,
-            layout = LampLayoutEnum.SINGLE,
+            fixture = LampFixtureEnum.LED_STRIP,
+            dimmable = true,
+            multiEmitter = true,
             placeContext = PlaceContextEnum.LIVING_ROOM,
+            layout = LampLayoutEnum.SINGLE,
             colorCapability = ColorCapabilityEnum.RGBW,
-            powerLifecycle = PowerLifecycleEnum.ALWAYS_POWERED,
-            controlMode = ControlModeEnum.MANUAL_AND_AUTOMATIC,
-            autoSensor = AutoSensorEnum.PIR,
+            controlFlags = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.AUTOMATIC),
+            sensorFlags = SensorFlag.toMask(SensorFlag.MOTION),
             activeSeconds = 118_440uL,
             presenceCount = 148uL,
         )
@@ -109,13 +109,14 @@ object DemoLampSeeder {
             bootCounter = bootCounter,
             upTimeSeconds = upTimeSeconds,
             startDate = TextDate(2026, 10, 31),
-            fixture = LampFixtureEnum.COVE_LIGHT,
-            layout = LampLayoutEnum.DUAL_CORNER_L,
-            placeContext = PlaceContextEnum.LOUNGE_OR_MEDIA_ROOM,
+            fixture = LampFixtureEnum.BACKLIGHT,
+            dimmable = true,
+            multiEmitter = true,
+            placeContext = PlaceContextEnum.MEDIA_ROOM,
+            layout = LampLayoutEnum.L_SHAPE,
             colorCapability = ColorCapabilityEnum.RGBW,
-            powerLifecycle = PowerLifecycleEnum.ALWAYS_POWERED,
-            controlMode = ControlModeEnum.MANUAL_AND_AUTOMATIC,
-            autoSensor = AutoSensorEnum.RADAR_PRESENCE,
+            controlFlags = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.AUTOMATIC),
+            sensorFlags = SensorFlag.toMask(SensorFlag.PRESENCE),
             activeSeconds = activeSeconds,
             presenceCount = presenceCount,
         )

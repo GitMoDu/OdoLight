@@ -95,6 +95,7 @@ data class CloudLampDto(
     val hardwareSummary: String = "",
     val notes: String = "",
     val preferredBlobLayout: String = "HORIZONTAL_STRIP",
+    val opticalProfileName: String? = null,
     val iconRef: String? = null,
     val accentColorHex: Long = 0xFF00E676L,
     val isShippedDemo: Boolean = false,
@@ -112,6 +113,7 @@ data class CloudLampDto(
         hardwareSummary = hardwareSummary,
         notes = notes,
         preferredBlobLayout = preferredBlobLayout,
+        opticalProfileName = opticalProfileName,
         iconRef = iconRef,
         accentColorHex = accentColorHex,
         isShippedDemo = isShippedDemo,
@@ -131,6 +133,7 @@ data class CloudLampDto(
             hardwareSummary = entity.hardwareSummary,
             notes = entity.notes,
             preferredBlobLayout = entity.preferredBlobLayout,
+            opticalProfileName = entity.opticalProfileName,
             iconRef = entity.iconRef,
             accentColorHex = entity.accentColorHex,
             isShippedDemo = entity.isShippedDemo,
@@ -325,11 +328,16 @@ object CloudSyncMerger {
         remote == null -> local
         else -> {
             val winner = if (remote.updatedAtEpochMs > local.updatedAtEpochMs) remote else local
+            val fallback = if (winner === remote) local else remote
             val mergedClearedAt = maxOf(local.historyClearedAtEpochMs, remote.historyClearedAtEpochMs)
-            if (winner.historyClearedAtEpochMs == mergedClearedAt) {
+            val mergedProfile = winner.opticalProfileName ?: fallback.opticalProfileName
+            if (winner.historyClearedAtEpochMs == mergedClearedAt && winner.opticalProfileName == mergedProfile) {
                 winner
             } else {
-                winner.copy(historyClearedAtEpochMs = mergedClearedAt)
+                winner.copy(
+                    historyClearedAtEpochMs = mergedClearedAt,
+                    opticalProfileName = mergedProfile,
+                )
             }
         }
     }

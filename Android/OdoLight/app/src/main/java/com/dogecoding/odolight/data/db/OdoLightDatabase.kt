@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LampEntity::class,
         OdometryCaptureEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class OdoLightDatabase : RoomDatabase() {
@@ -47,6 +47,12 @@ abstract class OdoLightDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE lamps ADD COLUMN opticalProfileName TEXT")
+            }
+        }
+
         fun getInstance(context: Context): OdoLightDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -54,7 +60,7 @@ abstract class OdoLightDatabase : RoomDatabase() {
                     OdoLightDatabase::class.java,
                     "odolight.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

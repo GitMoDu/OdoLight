@@ -5,8 +5,8 @@ import com.dogecoding.android_embedded.inertia.components.compact_field_stream.C
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.odolight.data.LampDetail
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
-import com.dogecoding.odolight.protocol.AutoSensorEnum
 import com.dogecoding.odolight.protocol.ColorCapabilityEnum
+import com.dogecoding.odolight.protocol.ControlFlag
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.InstallationReportCodec
@@ -15,7 +15,7 @@ import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
 import com.dogecoding.odolight.protocol.OdoLightCfsReportDecoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
-import com.dogecoding.odolight.protocol.PowerLifecycleEnum
+import com.dogecoding.odolight.protocol.SensorFlag
 import com.dogecoding.odolight.protocol.formatDurationSeconds
 import java.text.NumberFormat
 import java.util.Locale
@@ -104,14 +104,12 @@ object LampReportUiParser {
     private val integerFormatter: NumberFormat
         get() = NumberFormat.getIntegerInstance(Locale.US)
 
-    private val metadataOnlyConcepts = setOf(
-        CfsConcept.HARDWARE,
+    private val legacyMetadataOnlyConcepts = setOf(
         CfsConcept.CHANNEL,
         CfsConcept.ZONE,
         CfsConcept.COLOR,
         CfsConcept.POWER,
         CfsConcept.MODE,
-        CfsConcept.SENSOR,
     )
 
     fun buildDetailUi(detail: LampDetail): LampDetailReportUi {
@@ -142,7 +140,7 @@ object LampReportUiParser {
         )
 
         val uptimeSeconds = latest?.upTimeSeconds?.takeIf { it > 0L }?.toULong()
-        val hasPresenceSensor = isPresenceSensor(cfsMeta?.autoSensor)
+        val hasPresenceSensor = SensorFlag.hasMotionOrPresence(cfsMeta?.sensorFlags ?: SensorFlag.NONE)
 
         val specificGroups = if (cfsDoc != null) {
             extractSpecificMetricGroups(
@@ -188,7 +186,7 @@ object LampReportUiParser {
                 val groups = extractSpecificMetricGroups(
                     document = decoded.document,
                     uptimeSeconds = capture.upTimeSeconds.takeIf { it > 0L }?.toULong(),
-                    hasPresenceSensor = isPresenceSensor(cfsMeta?.autoSensor),
+                    hasPresenceSensor = SensorFlag.hasMotionOrPresence(cfsMeta?.sensorFlags ?: SensorFlag.NONE),
                 )
                 if (groups.isEmpty()) {
                     return null
@@ -282,7 +280,7 @@ object LampReportUiParser {
         val lamp = detail.lamp
         val rows = mutableListOf<SpecRowUi>()
 
-        if (effectivePlace != PlaceContextEnum.UNSPECIFIED) {
+        if (effectivePlace != PlaceContextEnum.UNKNOWN) {
             rows += SpecRowUi("Locale", effectivePlace.displayName, MetricIcon.ENVIRONMENT)
         }
         if (lamp.location.isNotBlank() &&
@@ -294,19 +292,32 @@ object LampReportUiParser {
             rows += SpecRowUi("Fixture", effectiveFixture.displayName, MetricIcon.LIGHT)
         }
         if (effectiveLayout != LampLayoutEnum.UNKNOWN) {
-            rows += SpecRowUi("Strip Layout", effectiveLayout.displayName, MetricIcon.LIGHT)
+            rows += SpecRowUi("Layout", effectiveLayout.displayName, MetricIcon.LIGHT)
         }
         if (cfsMeta != null) {
             if (cfsMeta.colorCapability != ColorCapabilityEnum.UNKNOWN) {
                 rows += SpecRowUi("Color", cfsMeta.colorCapability.displayName, MetricIcon.COLOR)
             }
-            if (cfsMeta.autoSensor != AutoSensorEnum.NONE) {
-                rows += SpecRowUi("Automation Sensor", cfsMeta.autoSensor.displayName, MetricIcon.SENSOR)
+            val outputParts = buildList {
+                if (cfsMeta.dimmable) {
+                    add("Dimmable")
+                } else if (cfsMeta.fixture != LampFixtureEnum.UNKNOWN ||
+                    cfsMeta.colorCapability != ColorCapabilityEnum.UNKNOWN ||
+                    cfsMeta.multiEmitter
+                ) {
+                    add("On/Off")
+                }
+                if (cfsMeta.multiEmitter) {
+                    add("Multi-Emitter")
+                }
             }
-            if (cfsMeta.powerLifecycle != PowerLifecycleEnum.UNKNOWN) {
-                rows += SpecRowUi("Power Lifecycle", cfsMeta.powerLifecycle.displayName, MetricIcon.POWER)
+            if (outputParts.isNotEmpty()) {
+                rows += SpecRowUi("Output", outputParts.joinToString(" · "), MetricIcon.LIGHT)
             }
-            rows += SpecRowUi("Control Mode", cfsMeta.controlMode.displayName, MetricIcon.CONTROL)
+            if (cfsMeta.sensorFlags != SensorFlag.NONE) {
+                rows += SpecRowUi("Sensors", SensorFlag.formatMask(cfsMeta.sensorFlags), MetricIcon.SENSOR)
+            }
+            rows += SpecRowUi("Control", ControlFlag.formatMask(cfsMeta.controlFlags), MetricIcon.CONTROL)
         }
         if (lamp.hardwareSummary.isNotBlank()) {
             rows += SpecRowUi("Hardware", lamp.hardwareSummary, MetricIcon.HARDWARE)
@@ -420,9 +431,48 @@ object LampReportUiParser {
             return
         }
 
-        // 3. Hardware self-description enum wrappers (e.g., `Color { Code }`, `Sensor { Code }`)
+        // 3a. Packed 3-byte Hardware descriptor (`Hardware { ByteArray(3) }`)
+        if (concept == CfsConcept.HARDWARE) {
+            val extras = structure.children.filterNot { child ->
+                child is CompactFieldStreamDocument.CfsNode.Bytes ||
+                    (child is CompactFieldStreamDocument.CfsNode.Numeric &&
+                        child.code == CfsNumeric.CODE.code)
+            }
+            if (extras.isNotEmpty()) {
+                collectStructureGroups(
+                    title = "Hardware",
+                    concept = concept,
+                    children = extras,
+                    uptimeSeconds = uptimeSeconds,
+                    hasPresenceSensor = hasPresenceSensor,
+                    outGroups = outGroups,
+                )
+            }
+            return
+        }
+
+        // 3b. Root capability flag structures (`Controller { Flags }`, `Sensor { Flags }`)
+        if (concept == CfsConcept.CONTROLLER || concept == CfsConcept.SENSOR) {
+            val extras = structure.children.filterNot { child ->
+                child is CompactFieldStreamDocument.CfsNode.Numeric &&
+                    (child.code == CfsNumeric.FLAGS.code || child.code == CfsNumeric.CODE.code)
+            }
+            if (extras.isNotEmpty()) {
+                collectStructureGroups(
+                    title = formatConceptTitle(concept, structure.conceptId),
+                    concept = concept,
+                    children = extras,
+                    uptimeSeconds = uptimeSeconds,
+                    hasPresenceSensor = hasPresenceSensor,
+                    outGroups = outGroups,
+                )
+            }
+            return
+        }
+
+        // 3c. Legacy hardware self-description enum wrappers (e.g., `Color { Code }`, `Power { Code }`)
         // Skip them ONLY when they solely carry a single enum Code/Status/Flags/Index.
-        if (concept in metadataOnlyConcepts && isPureMetadataCodeWrapper(structure)) {
+        if (concept in legacyMetadataOnlyConcepts && isPureMetadataCodeWrapper(structure)) {
             return
         }
 
@@ -596,6 +646,27 @@ object LampReportUiParser {
                     label = "Binary Data",
                     value = "$preview$suffix",
                     icon = MetricIcon.HARDWARE,
+                )
+            }
+
+            is CompactFieldStreamDocument.CfsNode.LogEntries -> {
+                val summary = if (node.entries.isEmpty()) {
+                    "None"
+                } else {
+                    "${node.entries.size} ${if (node.entries.size == 1) "entry" else "entries"}"
+                }
+                val tone = if (node.entries.isNotEmpty() &&
+                    parentConcept in setOf(CfsConcept.ERROR, CfsConcept.FAULT, CfsConcept.ALARM)
+                ) {
+                    MetricTone.CORAL
+                } else {
+                    MetricTone.DEFAULT
+                }
+                SpecificMetricItemUi(
+                    label = "Log Entries",
+                    value = summary,
+                    tone = tone,
+                    icon = MetricIcon.ALERT,
                 )
             }
 
@@ -1212,15 +1283,6 @@ object LampReportUiParser {
             else -> resolveConceptIcon(parentConcept)
         }
     }
-
-    private fun isPresenceSensor(sensor: AutoSensorEnum?): Boolean = sensor in setOf(
-        AutoSensorEnum.PIR,
-        AutoSensorEnum.RADAR_PRESENCE,
-        AutoSensorEnum.PIR_AND_RADAR,
-        AutoSensorEnum.TIME_OF_FLIGHT,
-        AutoSensorEnum.ULTRASONIC,
-        AutoSensorEnum.MULTI_SENSOR,
-    )
 
     private fun humanizeCamelCase(raw: String): String {
         if (raw.isEmpty()) return raw

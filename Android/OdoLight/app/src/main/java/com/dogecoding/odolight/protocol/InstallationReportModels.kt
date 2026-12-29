@@ -3,6 +3,7 @@ package com.dogecoding.odolight.protocol
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.android_embedded.inertia.components.odometry.OdometryBase
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
 import com.dogecoding.android_embedded.inertia.components.storage.versioned_record.VersionedRecordHeader
 
 /**
@@ -15,15 +16,23 @@ data class InstallationReportMetadata(
     val installationName: String?,
     val recordFormat: Int = InstallationRecordFormats.CFS_DOCUMENT_V1,
     val fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
-    val layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
-    val placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+    val dimmable: Boolean = false,
+    val multiEmitter: Boolean = false,
+    val placeContext: PlaceContextEnum = PlaceContextEnum.UNKNOWN,
+    val layout: LampLayoutEnum = LampLayoutEnum.UNKNOWN,
     val colorCapability: ColorCapabilityEnum = ColorCapabilityEnum.UNKNOWN,
-    val powerLifecycle: PowerLifecycleEnum = PowerLifecycleEnum.UNKNOWN,
-    val controlMode: ControlModeEnum = ControlModeEnum.MANUAL_ONLY,
-    val autoSensor: AutoSensorEnum = AutoSensorEnum.NONE,
+    val controlFlags: Long = ControlFlag.NONE,
+    val sensorFlags: Long = SensorFlag.NONE,
+    val controllerExtras: List<CompactFieldStreamDocument.CfsNode> = emptyList(),
 ) {
     val installationIdHex: String
         get() = "0x%08X".format((installationId ?: 0L) and 0xFFFF_FFFFL)
+
+    val controls: Set<ControlFlag>
+        get() = ControlFlag.fromMask(controlFlags)
+
+    val sensors: Set<SensorFlag>
+        get() = SensorFlag.fromMask(sensorFlags)
 
     companion object {
         /** CRC32 hash of "OdoLight" = 0x7F3D5EBF (2134728383) */
@@ -50,6 +59,7 @@ data class CapturedInstallationReport(
     val recordChecksumValid: Boolean = true,
     val capturedAtEpochMs: Long = System.currentTimeMillis(),
     val parseNote: String? = null,
+    val opticalProfile: OpticalProfile? = null,
 ) {
     /**
      * True when the transport link check passed and either metadata decoded or a record/CFS document was present.
@@ -70,7 +80,8 @@ data class CapturedInstallationReport(
             linkCrcValid == other.linkCrcValid &&
             recordChecksumValid == other.recordChecksumValid &&
             capturedAtEpochMs == other.capturedAtEpochMs &&
-            parseNote == other.parseNote
+            parseNote == other.parseNote &&
+            opticalProfile == other.opticalProfile
     }
 
     override fun hashCode(): Int {
@@ -85,6 +96,7 @@ data class CapturedInstallationReport(
         result = 31 * result + recordChecksumValid.hashCode()
         result = 31 * result + capturedAtEpochMs.hashCode()
         result = 31 * result + (parseNote?.hashCode() ?: 0)
+        result = 31 * result + (opticalProfile?.hashCode() ?: 0)
         return result
     }
 
@@ -99,6 +111,7 @@ data class CapturedInstallationReport(
             rawBytes: ByteArray = payloadBytes,
             linkCrcValid: Boolean = true,
             capturedAtEpochMs: Long = System.currentTimeMillis(),
+            opticalProfile: OpticalProfile? = null,
         ): CapturedInstallationReport {
             val cfsDoc = OdoLightCfsReportDecoder.decode(payloadBytes)
             if (cfsDoc != null) {
@@ -116,6 +129,7 @@ data class CapturedInstallationReport(
                     recordChecksumValid = true,
                     capturedAtEpochMs = capturedAtEpochMs,
                     parseNote = null,
+                    opticalProfile = opticalProfile,
                 )
             }
 
@@ -131,6 +145,7 @@ data class CapturedInstallationReport(
                 recordChecksumValid = true,
                 capturedAtEpochMs = capturedAtEpochMs,
                 parseNote = "Opaque report payload (${payloadBytes.size} bytes)",
+                opticalProfile = opticalProfile,
             )
         }
 
@@ -143,6 +158,7 @@ data class CapturedInstallationReport(
                 rawBytes = packet.rawFrameBytes,
                 linkCrcValid = packet.linkCrcValid,
                 capturedAtEpochMs = packet.capturedAtEpochMs,
+                opticalProfile = packet.profile,
             )
     }
 }

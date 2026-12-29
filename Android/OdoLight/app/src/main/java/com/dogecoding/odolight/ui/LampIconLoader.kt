@@ -30,7 +30,7 @@ object LampIconLoader {
         iconStorage: LampIconStorage,
         scope: CoroutineScope,
         fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
-        placeContext: PlaceContextEnum = PlaceContextEnum.UNSPECIFIED,
+        placeContext: PlaceContextEnum = PlaceContextEnum.UNKNOWN,
         layout: LampLayoutEnum = LampLayoutEnum.SINGLE,
     ) {
         cancelPendingLoad(imageView)
@@ -61,7 +61,7 @@ object LampIconLoader {
                 imageView.setTag(R.id.tag_lamp_icon_load_job, job)
             }
 
-            fixture != LampFixtureEnum.UNKNOWN || placeContext != PlaceContextEnum.UNSPECIFIED -> {
+            fixture != LampFixtureEnum.UNKNOWN || placeContext != PlaceContextEnum.UNKNOWN -> {
                 bindDynamicLampIcon(imageView, accentColorHex, fixture, placeContext, layout)
             }
 

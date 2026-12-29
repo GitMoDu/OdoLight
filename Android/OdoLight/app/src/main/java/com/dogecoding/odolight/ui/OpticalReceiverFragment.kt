@@ -18,9 +18,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.ui.OpticalScannerConfig
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.ui.OpticalScannerFragment
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.BlobLayoutPreset
+import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.vision.LaneCountMode
 import com.dogecoding.odolight.R
 import com.dogecoding.odolight.cloud.OdoLightCloudViewModel
 import com.dogecoding.odolight.data.OdoLightRepository
@@ -55,13 +57,29 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        val initialLayoutStr = arguments?.getString("initialLayout")
-        if (!initialLayoutStr.isNullOrBlank()) {
-            val preset = BlobLayoutPreset.entries.firstOrNull {
-                it.name.equals(initialLayoutStr, ignoreCase = true)
+        if (savedInstanceState == null) {
+            val initialLayoutStr = arguments?.getString("initialLayout")
+            if (!initialLayoutStr.isNullOrBlank()) {
+                val preset = BlobLayoutPreset.entries.firstOrNull {
+                    it.name.equals(initialLayoutStr, ignoreCase = true)
+                }
+                if (preset != null) {
+                    scannerViewModel.selectLayoutPreset(preset)
+                }
             }
-            if (preset != null) {
-                scannerViewModel.selectLayoutPreset(preset)
+
+            val argLaneCount = arguments?.getInt("initialLaneCount", 0) ?: 0
+            val initialLaneCount = if (argLaneCount > 0) {
+                argLaneCount
+            } else {
+                val profileStr = arguments?.getString("initialOpticalProfile")
+                OpticalProfile.entries.firstOrNull {
+                    it.name.equals(profileStr, ignoreCase = true)
+                }?.laneCount
+            }
+            val initialLaneMode = LaneCountMode.fromLaneCount(initialLaneCount)
+            if (initialLaneMode != LaneCountMode.AUTO) {
+                scannerViewModel.selectLaneCountMode(initialLaneMode)
             }
         }
 
