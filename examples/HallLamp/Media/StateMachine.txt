@@ -1,15 +1,19 @@
-stateDiagram
+stateDiagram-v2
   direction TB
-  [*] --> WaitingForOdometry
-  WaitingForOdometry --> SendingOdometry: Record ready or error report (benchmark off)
-  WaitingForOdometry --> Boot: Benchmark mode or optical start error
-  SendingOdometry --> WaitingForBlackFrame: Burst complete or error
-  WaitingForBlackFrame --> SendingOdometry: Black pushed and bursts remain
-  WaitingForBlackFrame --> Boot: Black pushed and done or error
-  Boot --> Idle: Boot animation complete
-  Idle --> RampUp:presence = 1
-  Active --> RampDown:Delay elapsed
-  RampDown --> Idle:Delay elapsed
-  RampUp --> Active
-  RampDown --> RampUp:presence = 1
-  Active --> Active:presence = 1 ResetDelay
+  [*] --> Boot
+  Boot --> Boot: Initialization pending
+  Boot --> BootError: Unrecoverable boot error
+  BootError --> BootError: Repeat onboard LED error report until reset
+  Boot --> LocatingOdometry: Boot checks passed
+  LocatingOdometry --> SendingOdometry: White lane frame shown for 200 ms
+  LocatingOdometry --> BootError: Optical start error
+  SendingOdometry --> SendingOdometry: Reports remain
+  SendingOdometry --> BootError: Optical error
+  SendingOdometry --> StartupFade: Reports complete
+  StartupFade --> Idle: Startup animation complete
+  Idle --> RampUp: presence = 1
+  Active --> RampDown: Delay elapsed
+  RampDown --> Idle: Delay elapsed
+  RampUp --> Active: Animation complete
+  RampDown --> RampUp: presence = 1
+  Active --> Active: presence = 1 ResetDelay

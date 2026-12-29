@@ -3,7 +3,6 @@
 
 #include <InertiaModel.h>
 #include "../Device.h"
-#include "CheckedClock.h"
 
 #if !defined(INERTIA_HAS_AVR_TIMER1_CLOCK)
 #error HallLamp requires AVR Timer1 clock support.
@@ -13,12 +12,7 @@ namespace HallLamp
 {
 	namespace Odometry
 	{
-		[[noreturn]] void OnClockFault(Inertia::Components::Clock::ClockResult result);
-
-		struct ClockFaultHandler
-		{
-			static void OnError(Inertia::Components::Clock::ClockResult result) { OnClockFault(result); }
-		};
+		void OnClockFault(Inertia::Components::Clock::ClockResult result);
 
 		// Interrupt-backed AVR Timer1 monotonic clock (4 us ticks, 196.608 ms compare-A period at 16 MHz),
 		// surviving SK6812 bit-bang interrupt blackouts (~6.1 ms) without losing ticks or requiring frame estimates.
@@ -30,7 +24,6 @@ namespace HallLamp
 
 			SourceType Source{};
 			ElapsedClockType Elapsed{ Source };
-			CheckedClock<ElapsedClockType, ClockFaultHandler> Checked{ Elapsed };
 			Inertia::Components::Clock::ClockResult LastResult = Inertia::Components::Clock::ClockResult::Success;
 
 		public:
@@ -67,8 +60,21 @@ namespace HallLamp
 
 			Inertia::Components::Clock::ClockResult GetLastResult() const { return LastResult; }
 
-			uint32_t Millis() { return Checked.Millis(); }
-			uint32_t Micros() { return Checked.Micros(); }
+			uint32_t Millis()
+			{
+				uint32_t value = 0;
+				const auto result = Elapsed.ReadMillis(value);
+				if (result != Inertia::Components::Clock::ClockResult::Success) OnClockFault(result);
+				return value;
+			}
+
+			uint32_t Micros()
+			{
+				uint32_t value = 0;
+				const auto result = Elapsed.ReadMicros(value);
+				if (result != Inertia::Components::Clock::ClockResult::Success) OnClockFault(result);
+				return value;
+			}
 		};
 
 		struct Metrics

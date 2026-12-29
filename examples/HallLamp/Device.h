@@ -4,16 +4,29 @@
 #include <Arduino.h>
 #include <EmbeddedStorage.h>
 #include <InertiaModel.h>
-#include <InertiaDrivers.h>
-#include <InertiaDriverWrappers.h>
+#include <Drivers/Clock/AvrTimer1InterruptCounter.h>
+#include <Drivers/Light/LedStrip/Sk6812/Model.h>
+#include <Drivers/Light/LedStrip/Transport/Avr/RepeatingBitBangTransport.h>
+#include <Drivers/Storage/Eeprom/Journal.h>
+#include <Drivers/Storage/Eeprom/VersionedRecordJournalStore.h>
 #include <IntegerRay.h>
 #include <OdoLightInertiaStripDriver.h>
+#include <OdoLightMetadata.h>
 
-#ifndef HALL_LAMP_STARTUP_BENCHMARK
-#define HALL_LAMP_STARTUP_BENCHMARK 0
+// Set to 1 to debug without a presence sensor. Keep 0 for deployment.
+#ifndef HALL_LAMP_SIMULATE_PRESENCE
+#define HALL_LAMP_SIMULATE_PRESENCE 0
 #endif
-#if HALL_LAMP_STARTUP_BENCHMARK != 0 && HALL_LAMP_STARTUP_BENCHMARK != 1
-#error HALL_LAMP_STARTUP_BENCHMARK must be 0 or 1.
+#if HALL_LAMP_SIMULATE_PRESENCE != 0 && HALL_LAMP_SIMULATE_PRESENCE != 1
+#error HALL_LAMP_SIMULATE_PRESENCE must be 0 or 1.
+#endif
+
+// Destructive: enable for the first deployment upload, then disable and upload again.
+#ifndef HALL_LAMP_ERASE_EEPROM
+#define HALL_LAMP_ERASE_EEPROM 0
+#endif
+#if HALL_LAMP_ERASE_EEPROM != 0 && HALL_LAMP_ERASE_EEPROM != 1
+#error HALL_LAMP_ERASE_EEPROM must be 0 or 1.
 #endif
 
 namespace Device
@@ -23,8 +36,8 @@ namespace Device
 		enum class PinEnum : uint8_t
 		{
 			Pin = 2,
-			SerialRx = 0,
-			SerialTx = 1
+			SerialRx = 0, // Unused
+			SerialTx = 1  // Unused
 		};
 
 		// Presence sensor pin, high when presence is detected, low when no presence is detected.
@@ -80,8 +93,18 @@ namespace Device
 
 	namespace Installation
 	{
-		static constexpr uint32_t Id = 0x48414C31UL; // HAL1; assign a different ID for another lamp.
+		static constexpr uint32_t Id = 3688327997UL; // Random; assign a different ID for another lamp.
 		static constexpr char Name[] = "HallLamp";
+
+		// Single addressable RGBW LED strip above the entryway, mmWave presence sensor, automatic only.
+		static constexpr auto Fixture = OdoLight::LampFixtureEnum::LedStrip;
+		static constexpr bool Dimmable = true;
+		static constexpr bool MultiEmitter = true;
+		static constexpr auto Place = OdoLight::PlaceContextEnum::Entryway;
+		static constexpr auto Layout = OdoLight::LampLayoutEnum::Single;
+		static constexpr auto Color = OdoLight::ColorCapabilityEnum::Rgbw;
+		static constexpr uint8_t Control = OdoLight::ControlFlags::Automatic;
+		static constexpr uint8_t Sensors = OdoLight::SensorFlags::Presence;
 	}
 
 	namespace Optical
@@ -93,17 +116,15 @@ namespace Device
 		static constexpr uint16_t BlobLeds = 2;
 		static constexpr uint16_t GapLeds = 1;
 		static constexpr uint8_t LaneCount = 4;
-		static constexpr uint8_t BootTransmissionCount = 3;
+		static constexpr uint8_t BootTransmissionCount = 2;
+		static constexpr uint32_t LocatorDurationMillis = 200;
 		static constexpr uint32_t TargetPeriodMicros = 1000;
 	}
 
 	namespace Odometry
 	{
-#if defined(HALL_LAMP_ODOMETRY_DEBUG)
-		static constexpr uint32_t UpdatePeriodMillis = 1000UL * 1UL;
-#else 
-		static constexpr uint32_t UpdatePeriodMillis = 1000UL * 30UL;
-#endif
+		// Also delays boot: the manager only checks the boot save once per period.
+		static constexpr uint32_t UpdatePeriodMillis = 1000UL;
 	}
 
 	namespace Storage
@@ -111,13 +132,17 @@ namespace Device
 		// Commit odometry data to EEPROM every 2 hours.
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 10UL;
+#elif HALL_LAMP_SIMULATE_PRESENCE
+		// Dev board: save often enough to see activity in the next boot's report.
+		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL;
 #else
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL * 60UL * 2UL;
 #endif
 
-		// Odometry started counting on this date.
-		::Inertia::Components::DateTime::TextDateStruct OdometryStartDate =
-			::Inertia::Components::DateTime::TextDateStruct::Get(2026, 10, 31);
+		// Placeholder: set to the installation date before the installed board's first boot.
+		// Only seeds a new record; the date stored in EEPROM is the master.
+		Inertia::Components::DateTime::TextDateStruct OdometryStartDate =
+			Inertia::Components::DateTime::TextDateStruct::Get(2026, 12, 29);
 
 		// AVR EEPROM constexpr values.
 		static constexpr uint32_t EepromCapacityBytes = 1024;
@@ -135,7 +160,7 @@ namespace Device
 	namespace Version
 	{
 		static constexpr uint8_t Major = 2;
-		static constexpr uint8_t Minor = 1;
+		static constexpr uint8_t Minor = 2;
 	}
 }
 

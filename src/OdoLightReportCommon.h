@@ -13,9 +13,6 @@ namespace OdoLight
 		using Concept = Inertia::Components::CompactFieldStream::Vocabulary::ConceptEnum;
 		using Numeric = Inertia::Components::CompactFieldStream::Vocabulary::NumericEnum;
 
-#if defined(ARDUINO_ARCH_AVR)
-		__attribute__((noinline))
-#endif
 		inline bool WriteIdentity(Encoder& encoder, uint32_t documentId, uint16_t schemaVersion,
 			uint32_t installationId, const char* installationName)
 		{

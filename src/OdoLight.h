@@ -3,6 +3,5 @@
 
 #include "OdoLightMetadata.h"
 #include "OdoLightReport.h"
-#include "OdoLightErrorReport.h"
 
 #endif

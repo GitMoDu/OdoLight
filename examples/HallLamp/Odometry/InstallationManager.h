@@ -68,7 +68,7 @@ namespace HallLamp
 			{
 				LastError = error;
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
-				Serial.print(F("Odometry error: "));
+				Serial.print(F("Odo: "));
 				Serial.println(static_cast<uint8_t>(error));
 #endif
 			}

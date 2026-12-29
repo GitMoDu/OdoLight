@@ -4,17 +4,15 @@
 #include <TSchedulerDeclarations.hpp>
 #include "Model.h"
 #include "Odometry.h"
-#if !HALL_LAMP_STARTUP_BENCHMARK
+#include "BootErrorOutput.h"
 #include <OdoLightOpticalRayDrawer.h>
 #include "Odometry/Report.h"
-#endif
 
-// After odometry initialization, optical output precedes Boot unless the startup benchmark is enabled.
-// Boot enters Idle when its startup animation ends; Idle enters RampUp on stable presence.
+// Boot waits for odometry and forks to normal reporting or a stopped error state.
+// StartupFade enters Idle when its startup animation ends; Idle enters RampUp on stable presence.
 // RampUp enters Active when its animation ends.
 // Active enters RampDown after the active delay; RampDown enters Idle when its animation ends.
 // Presence during RampDown restarts RampUp, and presence during Active resets the delay.
-// Diagnostics are reported by the odometry layer.
 template<uint8_t SensorPin, typename AnimatorType, typename OverlayAnimatorType, typename EngineType>
 class StateControllerTask : private TS::Task
 {
@@ -27,7 +25,8 @@ private:
 	EngineType& Engine;
 	IntegerRay::IRayDrawer& NormalDrawer;
 	Device::Strip::DriverType& StripDriver;
-#if !HALL_LAMP_STARTUP_BENCHMARK
+	HallLamp::BootErrorOutput& ErrorOutput;
+	uint16_t SetupError = HallLamp::BootError::None;
 	using OpticalDrawerType = OdoLight::OpticalRayDrawer<
 		Device::Optical::BlobLeds,
 		HallLamp::Odometry::Report::MaxPayloadBytes,
@@ -36,15 +35,37 @@ private:
 		Device::Strip::BufferLedCount>;
 	using OpticalErrorEnum = OpticalDrawerType::ErrorEnum;
 
+	class LocatorDrawerType final : public IntegerRay::IRayDrawer
+	{
+	public:
+		bool OnDraw(IntegerRay::IRayBuffer& buffer, const uint32_t, const uint16_t) override
+		{
+			const auto white = IntegerRay::ColorModel::Internal::FromRGB(
+				Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness);
+			for (uint16_t index = 0; index < buffer.GetCount(); ++index)
+			{
+				const bool lane = index < OpticalDrawerType::RequiredLedCount
+					&& index % (Device::Optical::BlobLeds + Device::Optical::GapLeds) < Device::Optical::BlobLeds;
+				buffer.Set(lane ? white : IntegerRay::ColorModel::Internal::BLACK, index);
+			}
+			return true;
+		}
+	};
+	LocatorDrawerType LocatorDrawer{};
+
+	static uint32_t ReadOpticalMicros(void* const context)
+	{
+		return static_cast<HallLamp::Odometry::Clock*>(context)->Micros();
+	}
+
 	OpticalDrawerType OpticalDrawer{
 		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness),
 		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::LowBrightness, Device::Optical::LowBrightness, Device::Optical::LowBrightness)};
-	HallLamp::Odometry::Record Snapshot{};
-	Inertia::Components::Odometry::OdometryErrorEnum SnapshotError = Inertia::Components::Odometry::OdometryErrorEnum::None;
+	uint16_t ReportSize = 0;
 	OpticalErrorEnum ReportError = OpticalErrorEnum::None;
 	uint32_t BlackFrameCount = 0;
 	uint8_t CompletedTransmissions = 0;
-#endif
+	bool WaitingForBlackFrame = false;
 
 private:
 	IntegerRay::Animation::Curves::Root2 RampDownEaseOut{};
@@ -59,7 +80,7 @@ public:
 	StateControllerTask(TS::Scheduler& scheduler, AnimatorType& animator, OverlayAnimatorType& overlayAnimator,
 		HallLamp::Odometry::InstallationManager& odometryTracker, HallLamp::Odometry::Manager& odometryManager,
 		HallLamp::Odometry::Clock& clock, EngineType& engine, IntegerRay::IRayDrawer& normalDrawer,
-		Device::Strip::DriverType& stripDriver)
+		Device::Strip::DriverType& stripDriver, HallLamp::BootErrorOutput& errorOutput)
 		: TS::Task(HallLamp::Sensor::PollIntervalMillis, TASK_FOREVER, &scheduler, false)
 		, Animator(animator)
 		, OverlayAnimator(overlayAnimator)
@@ -69,35 +90,47 @@ public:
 		, Engine(engine)
 		, NormalDrawer(normalDrawer)
 		, StripDriver(stripDriver)
+		, ErrorOutput(errorOutput)
 	{
-#if !HALL_LAMP_STARTUP_BENCHMARK
+		OpticalDrawer.SetMicrosSource(&ReadOpticalMicros, &Clock);
 		static_assert(Device::Optical::BootTransmissionCount > 0, "At least one odometry report is required.");
-#endif
+		static_assert(OpticalDrawerType::RequiredLedCount <= Device::Strip::BufferLedCount,
+			"The optical layout must fit the strip drawing buffer.");
+		static_assert(HallLamp::BootErrorOutput::BufferCapacity() >= HallLamp::Odometry::Report::MaxPayloadBytes,
+			"The report buffer must fit the odometry payload.");
 	}
 
-	void Start()
+	void Start(const uint16_t setupError = HallLamp::BootError::None)
 	{
+		SetupError = setupError;
 		pinMode(SensorPin, INPUT);
-		RawPresenceSignalLevel = digitalRead(SensorPin);
+		RawPresenceSignalLevel = ReadPresence(Clock.Millis());
 		const uint32_t timestamp = Clock.Millis();
 		RawPresenceChangedAtMillis = timestamp;
 		StablePresenceSignalLevel = false;
 		StateEnteredAtMillis = timestamp;
-		CurrentState = HallLamp::LampStateEnum::WaitingForOdometry;
-#if !HALL_LAMP_STARTUP_BENCHMARK
+		CurrentState = HallLamp::LampStateEnum::Boot;
 		CompletedTransmissions = 0;
+		WaitingForBlackFrame = false;
+		ReportSize = 0;
 		ReportError = OpticalErrorEnum::None;
-#endif
 		OdometryTracker.OnStateChange(false);
 		TS::Task::enable();
 	}
 
-#if !HALL_LAMP_STARTUP_BENCHMARK
 	OpticalErrorEnum GetOpticalError() const
 	{
 		return ReportError != OpticalErrorEnum::None ? ReportError : OpticalDrawer.GetLastError();
 	}
-#endif
+
+	void EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum error)
+	{
+		CurrentState = HallLamp::LampStateEnum::BootError;
+		Engine.Stop();
+		OpticalDrawer.Cancel();
+		TS::Task::disable();
+		ErrorOutput.Run(error);
+	}
 
 	virtual bool Callback() final
 	{
@@ -108,9 +141,20 @@ public:
 	}
 
 private:
+	static bool ReadPresence(const uint32_t timestamp)
+	{
+#if HALL_LAMP_SIMULATE_PRESENCE
+		// 40 s absent, long enough for the full ramp down, then 10 s present.
+		return timestamp % 50000UL >= 40000UL;
+#else
+		(void)timestamp;
+		return digitalRead(SensorPin);
+#endif
+	}
+
 	void UpdatePresenceSignal(const uint32_t timestamp)
 	{
-		const bool presenceSignalLevel = digitalRead(SensorPin);
+		const bool presenceSignalLevel = ReadPresence(timestamp);
 		if (presenceSignalLevel != RawPresenceSignalLevel)
 		{
 			RawPresenceSignalLevel = presenceSignalLevel;
@@ -133,53 +177,70 @@ private:
 	{
 		switch (CurrentState)
 		{
-		case HallLamp::LampStateEnum::WaitingForOdometry:
-			if (!OdometryManager.IsActive()
+		case HallLamp::LampStateEnum::Boot:
+			if (SetupError == HallLamp::BootError::None && !OdometryManager.IsActive()
 				&& OdometryTracker.GetLastError() == Inertia::Components::Odometry::OdometryErrorEnum::None) break;
-#if HALL_LAMP_STARTUP_BENCHMARK
-			if (OdometryTracker.GetLastError() != Inertia::Components::Odometry::OdometryErrorEnum::None)
+			if (SetupError != HallLamp::BootError::None
+				|| OdometryTracker.GetLastError() != Inertia::Components::Odometry::OdometryErrorEnum::None)
 			{
-				Serial.print(F("Odometry boot error: "));
-				Serial.println(static_cast<uint8_t>(OdometryTracker.GetLastError()));
+				EnterBootError(BootFailureCategory());
+				break;
 			}
-			BeginLighting(timestamp);
-			Engine.Start(&NormalDrawer);
+			if (!PrepareOpticalReport())
+			{
+				EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::CommsInitFailed);
+				break;
+			}
+			StripDriver.GetTransport().SetRepeating(false);
+			Engine.SetTargetPeriod(Device::Optical::TargetPeriodMicros);
+			BlackFrameCount = StripDriver.GetFrameCount();
+			WaitingForBlackFrame = true;
+			Engine.Start(&LocatorDrawer);
+			CurrentState = HallLamp::LampStateEnum::LocatingOdometry;
 			break;
-#else
-			Snapshot = OdometryManager.GetCurrentRecord();
-			SnapshotError = OdometryTracker.GetLastError();
-			if (StartOpticalReport() == OpticalErrorEnum::None)
+		case HallLamp::LampStateEnum::LocatingOdometry:
+			if (WaitingForBlackFrame)
 			{
-				StripDriver.GetTransport().SetRepeating(false);
-				Engine.SetTargetPeriod(Device::Optical::TargetPeriodMicros);
-				Engine.Start(&OpticalDrawer);
-				CurrentState = HallLamp::LampStateEnum::SendingOdometry;
+				if (StripDriver.GetFrameCount() == BlackFrameCount) break;
+				StateEnteredAtMillis = timestamp;
+				WaitingForBlackFrame = false;
 			}
-			else
+			if (timestamp - StateEnteredAtMillis < Device::Optical::LocatorDurationMillis) break;
+			if (StartOpticalReport() != OpticalErrorEnum::None)
 			{
-				BeginLighting(timestamp);
-				Engine.Start(&NormalDrawer);
+				EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::CommsInitFailed);
+				break;
 			}
+			Engine.SetDrawer(&OpticalDrawer);
+			CurrentState = HallLamp::LampStateEnum::SendingOdometry;
 			break;
 		case HallLamp::LampStateEnum::SendingOdometry:
-			if (!OpticalDrawer.IsActive())
+			if (OpticalDrawer.IsActive()) break;
+			if (OpticalDrawer.GetLastError() != OpticalErrorEnum::None)
+			{
+				EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::CommsInitFailed);
+				break;
+			}
+			if (!WaitingForBlackFrame)
 			{
 				BlackFrameCount = StripDriver.GetFrameCount();
-				CurrentState = HallLamp::LampStateEnum::WaitingForBlackFrame;
+				WaitingForBlackFrame = true;
+				break;
 			}
-			break;
-		case HallLamp::LampStateEnum::WaitingForBlackFrame:
 			if (StripDriver.GetFrameCount() == BlackFrameCount) break;
-			if (OpticalDrawer.GetLastError() != OpticalErrorEnum::None
-				|| ++CompletedTransmissions == Device::Optical::BootTransmissionCount
-				|| StartOpticalReport() != OpticalErrorEnum::None)
+			if (++CompletedTransmissions == Device::Optical::BootTransmissionCount)
 			{
 				BeginLighting(timestamp);
 			}
-			else CurrentState = HallLamp::LampStateEnum::SendingOdometry;
+			else if (StartOpticalReport() != OpticalErrorEnum::None)
+			{
+				EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::CommsInitFailed);
+			}
+			else WaitingForBlackFrame = false;
 			break;
-#endif
-		case HallLamp::LampStateEnum::Boot:
+		case HallLamp::LampStateEnum::BootError:
+			break;
+		case HallLamp::LampStateEnum::StartupFade:
 			if (timestamp - StateEnteredAtMillis >= HallLamp::Animation::BootDurationMillis)
 			{
 				CurrentState = HallLamp::LampStateEnum::Idle;
@@ -229,33 +290,43 @@ private:
 		}
 	}
 
-#if !HALL_LAMP_STARTUP_BENCHMARK
-#if defined(ARDUINO_ARCH_AVR)
-	__attribute__((noinline))
-#endif
-	OpticalErrorEnum StartOpticalReport()
+	Inertia::Components::CompactFieldStream::Documents::BootErrorEnum BootFailureCategory() const
 	{
-		uint8_t payload[HallLamp::Odometry::Report::MaxPayloadBytes];
+		using BootError = Inertia::Components::CompactFieldStream::Documents::BootErrorEnum;
+		if (SetupError == HallLamp::BootError::StripSetupFailed) return BootError::ActuatorInitFailed;
+		if (SetupError != HallLamp::BootError::None) return BootError::PeripheralInitFailed;
+		return BootError::OdometryFailed;
+	}
+
+	bool PrepareOpticalReport()
+{
 		size_t reportSize = 0;
-		if (!HallLamp::Odometry::Report::Build(payload, sizeof(payload), reportSize, Snapshot, SnapshotError))
+		if (!HallLamp::Odometry::Report::Build(ErrorOutput.Buffer(), HallLamp::Odometry::Report::MaxPayloadBytes, reportSize,
+			OdometryManager.GetCurrentRecord()))
 		{
 			ReportError = OpticalErrorEnum::InvalidPayload;
-			return ReportError;
+			return false;
 		}
-		return OpticalDrawer.Start(payload, static_cast<uint16_t>(reportSize));
+		ReportSize = static_cast<uint16_t>(reportSize);
+		return true;
 	}
-#endif
+
+	OpticalErrorEnum StartOpticalReport()
+	{
+		ReportError = OpticalDrawer.Start(ErrorOutput.Data(), ReportSize);
+		return ReportError;
+	}
 
 	void BeginLighting(const uint32_t timestamp)
 	{
-#if defined(HALL_LAMP_ODOMETRY_DEBUG) && !HALL_LAMP_STARTUP_BENCHMARK
-		Serial.print(F("Optical boot result: "));
+#if defined(HALL_LAMP_ODOMETRY_DEBUG)
+		Serial.print(F("Opt: "));
 		Serial.println(static_cast<uint8_t>(GetOpticalError()));
 #endif
 		StripDriver.GetTransport().SetRepeating(true);
 		Engine.SetTargetPeriod(Device::Display::TargetPeriodMicros);
 		Engine.SetDrawer(&NormalDrawer);
-		CurrentState = HallLamp::LampStateEnum::Boot;
+		CurrentState = HallLamp::LampStateEnum::StartupFade;
 		StateEnteredAtMillis = timestamp;
 		Animator.AnimateTo(HallLamp::Animation::BootDurationMillis, HallLamp::Animation::IdleColor);
 	}
