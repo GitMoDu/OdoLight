@@ -64,12 +64,12 @@ namespace OdoLight
 		struct Section
 		{
 			using ValueType = ExtraType;
-			using Fields = CfsFields<ExtraMembers...>;
+			using FieldsType = CfsFields<ExtraMembers...>;
 			static constexpr bool HasFields = sizeof...(ExtraMembers) > 0;
 
 			static bool Write(CfsEncoder& encoder, const ExtraType& value)
 			{
-				return Fields::Write(encoder, value).IsSuccess();
+				return FieldsType::Write(encoder, value).IsSuccess();
 			}
 		};
 
@@ -77,7 +77,7 @@ namespace OdoLight
 		{
 			struct EmptyValue {};
 			using ValueType = EmptyValue;
-			using Fields = CfsFields<>;
+			using FieldsType = CfsFields<>;
 			static constexpr bool HasFields = false;
 
 			static bool Write(CfsEncoder&, const EmptyValue&)
@@ -170,9 +170,9 @@ namespace OdoLight
 		template<typename OdometrySection, typename ReportSection, typename ControllerSection = EmptySection>
 		struct Compose
 		{
-			using OdometryFields = typename OdometrySection::Fields;
-			using ReportFields = typename ReportSection::Fields;
-			using ControllerFields = typename ControllerSection::Fields;
+			using OdometryFields = typename OdometrySection::FieldsType;
+			using ReportFields = typename ReportSection::FieldsType;
+			using ControllerFields = typename ControllerSection::FieldsType;
 
 			static bool BuildReport(
 				uint8_t* buffer,
@@ -209,7 +209,7 @@ namespace OdoLight
 		struct ExtendedOdometry
 		{
 			using OdometrySection = Section<ExtraType, ExtraMembers...>;
-			using OdometryFields = typename OdometrySection::Fields;
+			using OdometryFields = typename OdometrySection::FieldsType;
 
 			static bool BuildReport(
 				uint8_t* buffer,
@@ -230,7 +230,7 @@ namespace OdoLight
 		struct ExtendedController
 		{
 			using ControllerSection = Section<ExtraType, ExtraMembers...>;
-			using ControllerFields = typename ControllerSection::Fields;
+			using ControllerFields = typename ControllerSection::FieldsType;
 
 			static bool BuildReport(
 				uint8_t* buffer,
@@ -251,7 +251,7 @@ namespace OdoLight
 		struct Extended
 		{
 			using ReportSection = Section<ExtraType, ExtraMembers...>;
-			using ExtraFields = typename ReportSection::Fields;
+			using ExtraFields = typename ReportSection::FieldsType;
 
 			static bool BuildReport(
 				uint8_t* buffer,
