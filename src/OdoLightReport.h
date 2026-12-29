@@ -14,6 +14,7 @@ namespace OdoLight
 	 * Schema v1 (Id.Code = 0x7F3D5EBF, CRC32("OdoLight")):
 	 * - Id           { Code, Version = 1 }
 	 * - Installation { Code, Text? }
+	 * - Firmware     { VersionMajor, VersionMinor, VersionPatch } (required, non-zero)
 	 * - Hardware     { ByteArray(3) }               (always emitted: Fixture, Dimmable, MultiEmitter, Place, Layout, Color)
 	 * - Controller   { Flags?, ... }                (optional root sibling; emitted when ControlFlags != None or controller extension present)
 	 * - Sensor       { Flags }                      (optional root sibling; emitted when SensorFlags != None)
@@ -32,6 +33,7 @@ namespace OdoLight
 		using CfsResult = Inertia::Components::CompactFieldStream::ResultEnum;
 		using CfsConcept = Inertia::Components::CompactFieldStream::Vocabulary::ConceptEnum;
 		using CfsNumeric = Inertia::Components::CompactFieldStream::Vocabulary::NumericEnum;
+		using FirmwareVersion = Inertia::Components::CompactFieldStream::Documents::ErrorReport::FirmwareVersionStruct;
 		template<typename... Members>
 		using CfsFields = Inertia::Components::CompactFieldStream::Schema::Fields<Members...>;
 		static constexpr uint16_t SchemaVersion = 1;
@@ -41,6 +43,7 @@ namespace OdoLight
 			uint32_t DocumentId = 0x7F3D5EBFUL; // CRC32("OdoLight") = 2134728383
 			uint32_t InstallationId = 0;
 			const char* InstallationName = "";
+			FirmwareVersion Firmware{};
 			LampFixtureEnum Fixture = LampFixtureEnum::Unknown;
 			bool Dimmable = false;
 			bool MultiEmitter = false;
@@ -101,13 +104,14 @@ namespace OdoLight
 			const typename ControllerSection::ValueType& controllerExtra)
 		{
 			outSize = 0;
-			if (meta.DocumentId == 0) return false;
+			if (meta.DocumentId == 0 || meta.Firmware.IsEmpty()) return false;
 			CfsEncoder encoder(buffer, capacity);
 			if (!ReportDetail::WriteIdentity(encoder, meta.DocumentId, SchemaVersion,
 				meta.InstallationId, meta.InstallationName))
 			{
 				return false;
 			}
+			if (!ReportDetail::WriteFirmware(encoder, meta.Firmware)) return false;
 
 			// 3. Hardware Self-Description: 3-byte packed physical descriptor + optional Control/Sensor structures
 			HardwareDescriptor hardware{};

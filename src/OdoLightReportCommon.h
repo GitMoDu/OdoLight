@@ -13,6 +13,7 @@ namespace OdoLight
 		using Result = Inertia::Components::CompactFieldStream::ResultEnum;
 		using Concept = Inertia::Components::CompactFieldStream::Vocabulary::ConceptEnum;
 		using Numeric = Inertia::Components::CompactFieldStream::Vocabulary::NumericEnum;
+		using FirmwareVersion = Inertia::Components::CompactFieldStream::Documents::ErrorReport::FirmwareVersionStruct;
 
 		inline bool WriteIdentity(Encoder& encoder, const uint32_t documentId, const uint16_t schemaVersion,
 			const uint32_t installationId, const char* installationName)
@@ -29,6 +30,15 @@ namespace OdoLight
 				if (encoder.WriteText(installationName, strlen(installationName)) != Result::Success) return false;
 			}
 			return encoder.EndStructure() == Result::Success;
+		}
+
+		inline bool WriteFirmware(Encoder& encoder, const FirmwareVersion& firmware)
+		{
+			return encoder.BeginStructure(Concept::Firmware) == Result::Success
+				&& encoder.WriteUnsigned(Numeric::VersionMajor, firmware.Major) == Result::Success
+				&& encoder.WriteUnsigned(Numeric::VersionMinor, firmware.Minor) == Result::Success
+				&& encoder.WriteUnsigned(Numeric::VersionPatch, firmware.Patch) == Result::Success
+				&& encoder.EndStructure() == Result::Success;
 		}
 
 		inline bool WriteHardware(Encoder& encoder, const HardwareDescriptor& hardware)

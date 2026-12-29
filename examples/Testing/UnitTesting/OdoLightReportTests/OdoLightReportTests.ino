@@ -87,11 +87,21 @@ namespace
 			&& ExpectEndStructure(decoder);
 	}
 
+	bool ExpectFirmwareVersion(CfsDecoder& decoder, const OdoLight::InstallationReport::FirmwareVersion& expected)
+	{
+		return ExpectBeginConcept(decoder, CfsConcept::Firmware)
+			&& ExpectUnsigned(decoder, CfsNumeric::VersionMajor, expected.Major)
+			&& ExpectUnsigned(decoder, CfsNumeric::VersionMinor, expected.Minor)
+			&& ExpectUnsigned(decoder, CfsNumeric::VersionPatch, expected.Patch)
+			&& ExpectEndStructure(decoder);
+	}
+
 	bool TestBuildAndDecodeFullReport()
 	{
 		OdoLight::InstallationReport::Metadata meta{};
 		meta.InstallationId = 0x48414C31UL;
 		meta.InstallationName = "HallLamp";
+		meta.Firmware = { 2, 2, 1 };
 		meta.Fixture = OdoLight::LampFixtureEnum::LedStrip;
 		meta.Dimmable = true;
 		meta.MultiEmitter = true;
@@ -133,6 +143,8 @@ namespace
 		if (!ExpectText(decoder, meta.InstallationName)) return false;
 		if (!ExpectEndStructure(decoder)) return false;
 
+		if (!ExpectFirmwareVersion(decoder, meta.Firmware)) return false;
+
 		OdoLight::HardwareDescriptor expectedHw{};
 		expectedHw.Fixture = meta.Fixture;
 		expectedHw.Dimmable = meta.Dimmable;
@@ -173,11 +185,25 @@ namespace
 		OdoLight::InstallationReport::Metadata meta{};
 		meta.InstallationId = 1;
 		meta.InstallationName = "Tiny";
+		meta.Firmware = { 1, 0, 0 };
 		OdoLight::InstallationReport::Odometry odo{};
 
 		uint8_t tiny[8];
 		size_t outSize = 99;
 		return !OdoLight::InstallationReport::BuildReport(tiny, sizeof(tiny), outSize, meta, odo)
+			&& outSize == 0;
+	}
+
+	bool TestMissingFirmwareVersionFails()
+	{
+		OdoLight::InstallationReport::Metadata meta{};
+		meta.InstallationId = 1;
+		meta.InstallationName = "NoVersion";
+		OdoLight::InstallationReport::Odometry odo{};
+
+		uint8_t buffer[128];
+		size_t outSize = 99;
+		return !OdoLight::InstallationReport::BuildReport(buffer, sizeof(buffer), outSize, meta, odo)
 			&& outSize == 0;
 	}
 
@@ -205,6 +231,7 @@ namespace
 		if (!ExpectBeginConcept(decoder, CfsConcept::Installation)
 			|| !ExpectUnsigned(decoder, CfsNumeric::Code, Device::Installation::Id)
 			|| !ExpectText(decoder, Device::Installation::Name) || !ExpectEndStructure(decoder)) return false;
+		if (!ExpectFirmwareVersion(decoder, Device::Version::Firmware)) return false;
 
 		OdoLight::HardwareDescriptor expectedHw{};
 		expectedHw.Fixture = OdoLight::LampFixtureEnum::LedStrip;
@@ -246,9 +273,63 @@ namespace
 		OdoLight::InstallationReport::Metadata meta{};
 		uint8_t buffer[128];
 		meta.DocumentId = 0;
+		meta.Firmware = { 1, 0, 0 };
 		OdoLight::InstallationReport::Odometry odo{};
 		size_t size = 1;
 		return !OdoLight::InstallationReport::BuildReport(buffer, sizeof(buffer), size, meta, odo) && size == 0;
+	}
+
+	bool TestHallLampBootErrorReport()
+	{
+		using ErrorReport = Inertia::Components::CompactFieldStream::Documents::ErrorReport;
+		using BootErrorEnum = Inertia::Components::CompactFieldStream::Documents::BootErrorEnum;
+		using IndicatorSender = Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ParallelTransmitter<1, 48>;
+		using OpticalError = Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ErrorEnum;
+
+		uint8_t buffer[48];
+		size_t size = 0;
+		const ErrorReport::ErrorInfoStruct info{ BootErrorEnum::StorageInitFailed };
+		if (!ErrorReport::Build(buffer, sizeof(buffer), size, info,
+			Device::Installation::Id, Device::Version::Firmware))
+		{
+			return false;
+		}
+		if (size == 0 || size > sizeof(buffer)) return false;
+
+		CfsDecoder decoder(buffer, size);
+		uint64_t version = 0;
+		CfsEntry logEntry{};
+		CfsEntry end{};
+		const bool decodedOk = decoder.ReadVersion(version) == CfsResult::Success && version == 1
+			&& ExpectBeginConcept(decoder, CfsConcept::Id)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, ErrorReport::DocumentId)
+			&& ExpectUnsigned(decoder, CfsNumeric::Version, ErrorReport::SchemaVersion)
+			&& ExpectEndStructure(decoder)
+			&& ExpectBeginConcept(decoder, CfsConcept::Device)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, Device::Installation::Id)
+			&& ExpectEndStructure(decoder)
+			&& ExpectFirmwareVersion(decoder, Device::Version::Firmware)
+			&& ExpectBeginConcept(decoder, CfsConcept::Error)
+			&& ExpectBeginConcept(decoder, CfsConcept::Boot)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, static_cast<uint8_t>(BootErrorEnum::StorageInitFailed))
+			&& ExpectEndStructure(decoder)
+			&& ExpectEndStructure(decoder)
+			&& ExpectBeginConcept(decoder, CfsConcept::Log)
+			&& decoder.Next(logEntry) == CfsResult::Success
+			&& logEntry.Type == CfsEntryType::Bytes
+			&& logEntry.Code == static_cast<uint8_t>(CfsNumeric::LogEntries)
+			&& logEntry.Size == 0
+			&& ExpectEndStructure(decoder)
+			&& decoder.Next(end) == CfsResult::End;
+		if (!decodedOk) return false;
+
+		IndicatorSender sender{};
+		if (sender.Start(buffer, static_cast<uint16_t>(size)) != OpticalError::None || !sender.IsActive())
+		{
+			return false;
+		}
+		sender.Step(0);
+		return sender.GetLastError() == OpticalError::None;
 	}
 
 	bool TestMaximumPayload()
@@ -269,6 +350,7 @@ namespace
 	bool TestDefaultMetadataOmitsEmptyFlags()
 	{
 		OdoLight::InstallationReport::Metadata meta{};
+		meta.Firmware = { 1, 0, 0 };
 		OdoLight::InstallationReport::Odometry odo{};
 		uint8_t buffer[128];
 		size_t size = 0;
@@ -286,6 +368,7 @@ namespace
 			&& ExpectBeginConcept(decoder, CfsConcept::Installation)
 			&& ExpectUnsigned(decoder, CfsNumeric::Code, 0)
 			&& ExpectEndStructure(decoder)
+			&& ExpectFirmwareVersion(decoder, meta.Firmware)
 			&& ExpectHardwareDescriptor(decoder, defaultHw)
 			&& ExpectBeginConcept(decoder, CfsConcept::Odometer)
 			&& ExpectBeginConcept(decoder, CfsConcept::Boot)
@@ -326,6 +409,7 @@ namespace
 			OdoLight::InstallationReport::Section<DriverExtra, DriverField>>;
 
 		OdoLight::InstallationReport::Metadata meta{};
+		meta.Firmware = { 1, 2, 0 };
 		OdoLight::InstallationReport::Odometry odo{};
 		odo.BootCounter = 3;
 		odo.UpTimeSeconds = 500;
@@ -348,6 +432,7 @@ namespace
 			&& ExpectBeginConcept(decoder, CfsConcept::Installation)
 			&& ExpectUnsigned(decoder, CfsNumeric::Code, 0)
 			&& ExpectEndStructure(decoder)
+			&& ExpectFirmwareVersion(decoder, meta.Firmware)
 			&& ExpectHardwareDescriptor(decoder, defaultHw)
 			&& ExpectBeginConcept(decoder, CfsConcept::Odometer)
 			&& ExpectBeginConcept(decoder, CfsConcept::Boot)
@@ -395,6 +480,7 @@ namespace
 		using BleReport = OdoLight::InstallationReport::ExtendedController<BleControllerExtra, BleField>;
 
 		OdoLight::InstallationReport::Metadata meta{};
+		meta.Firmware = { 1, 3, 4 };
 		meta.Control = OdoLight::ControlFlags::Manual | OdoLight::ControlFlags::Ble;
 		OdoLight::InstallationReport::Odometry odo{};
 		odo.BootCounter = 2;
@@ -418,6 +504,7 @@ namespace
 			&& ExpectBeginConcept(decoder, CfsConcept::Installation)
 			&& ExpectUnsigned(decoder, CfsNumeric::Code, 0)
 			&& ExpectEndStructure(decoder)
+			&& ExpectFirmwareVersion(decoder, meta.Firmware)
 			&& ExpectHardwareDescriptor(decoder, defaultHw)
 			&& ExpectBeginConcept(decoder, CfsConcept::Controller)
 			&& ExpectUnsigned(decoder, CfsNumeric::Flags, OdoLight::ToMask(meta.Control))
@@ -465,6 +552,7 @@ namespace
 			&& ExpectBeginConcept(decoder2, CfsConcept::Installation)
 			&& ExpectUnsigned(decoder2, CfsNumeric::Code, 0)
 			&& ExpectEndStructure(decoder2)
+			&& ExpectFirmwareVersion(decoder2, meta.Firmware)
 			&& ExpectHardwareDescriptor(decoder2, defaultHw)
 			&& ExpectBeginConcept(decoder2, CfsConcept::Controller)
 			&& ExpectBeginConcept(decoder2, CfsConcept::Ble)
@@ -490,7 +578,8 @@ void setup()
 {
 	Serial.begin(115200);
 	const bool pass = TestBuildAndDecodeFullReport() && TestBufferTooSmallFailsCleanly()
-		&& TestHallLampReport() && TestInvalidDocumentId() && TestMaximumPayload()
+		&& TestMissingFirmwareVersionFails() && TestHallLampReport() && TestInvalidDocumentId()
+		&& TestHallLampBootErrorReport() && TestMaximumPayload()
 		&& TestDefaultMetadataOmitsEmptyFlags() && TestComposedExtensions()
 		&& TestExtendedController();
 	Serial.println(pass ? F("RESULT: PASS") : F("RESULT: FAIL"));
