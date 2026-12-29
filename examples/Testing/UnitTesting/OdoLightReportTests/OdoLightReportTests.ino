@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <string.h>
 #include <OdoLight.h>
-#include <../examples/HallLamp/Odometry/Report.h>
 
 namespace
 {
@@ -207,21 +206,82 @@ namespace
 			&& outSize == 0;
 	}
 
-	bool TestHallLampReport()
+	struct SampleExtendedMetrics
 	{
-		HallLamp::Odometry::Record record{};
-		record.Base.OdometryStartDate = Inertia::Components::DateTime::TextDateStruct::Get(2024, 2, 29);
-		record.Base.BootCounter = UINT64_MAX;
-		record.Base.UpTimeSeconds = UINT64_MAX;
-		record.Installation.ActiveSeconds = UINT64_MAX;
-		record.Installation.PresenceDetectionCount = UINT64_MAX;
-		uint8_t buffer[HallLamp::Odometry::Report::MaxPayloadBytes];
+		struct LightSection
+		{
+			uint64_t ActiveSeconds;
+		};
+		struct SensorSection
+		{
+			uint64_t DetectionCount;
+		};
+
+		LightSection Light;
+		SensorSection Sensor;
+	};
+
+	using SampleExtendedReport = OdoLight::InstallationReport::ExtendedOdometry<
+		SampleExtendedMetrics,
+		Inertia::Components::CompactFieldStream::Schema::Structure<
+			SampleExtendedMetrics,
+			SampleExtendedMetrics::LightSection,
+			&SampleExtendedMetrics::Light,
+			static_cast<uint64_t>(CfsConcept::Light),
+			Inertia::Components::CompactFieldStream::Schema::Scalar<
+				SampleExtendedMetrics::LightSection,
+				uint64_t,
+				&SampleExtendedMetrics::LightSection::ActiveSeconds,
+				static_cast<uint8_t>(CfsNumeric::DurationSeconds)>>,
+		Inertia::Components::CompactFieldStream::Schema::Structure<
+			SampleExtendedMetrics,
+			SampleExtendedMetrics::SensorSection,
+			&SampleExtendedMetrics::Sensor,
+			static_cast<uint64_t>(CfsConcept::Sensor),
+			Inertia::Components::CompactFieldStream::Schema::Scalar<
+				SampleExtendedMetrics::SensorSection,
+				uint64_t,
+				&SampleExtendedMetrics::SensorSection::DetectionCount,
+				static_cast<uint8_t>(CfsNumeric::Counter)>>>;
+
+	bool TestExtendedOdometryReport()
+	{
+		OdoLight::InstallationReport::Metadata meta{};
+		meta.InstallationId = 0x12345678UL;
+		meta.InstallationName = "TestLamp";
+		meta.Firmware = { 3, 0, 0 };
+		meta.Fixture = OdoLight::LampFixtureEnum::LedStrip;
+		meta.Dimmable = true;
+		meta.MultiEmitter = true;
+		meta.Place = OdoLight::PlaceContextEnum::Entryway;
+		meta.Layout = OdoLight::LampLayoutEnum::Single;
+		meta.Color = OdoLight::ColorCapabilityEnum::Rgbw;
+		meta.Control = OdoLight::ControlFlags::Automatic;
+		meta.Sensors = OdoLight::SensorFlags::Presence;
+
+		OdoLight::InstallationReport::Odometry odo{};
+		odo.StartYear = 2024;
+		odo.StartMonth = 2;
+		odo.StartDay = 29;
+		odo.BootCounter = UINT64_MAX;
+		odo.UpTimeSeconds = UINT64_MAX;
+
+		const SampleExtendedMetrics extra{ { UINT64_MAX }, { UINT64_MAX } };
+
+		uint8_t buffer[136];
 		size_t size = 0;
-		if (!HallLamp::Odometry::Report::Build(buffer, sizeof(buffer), size, record)) return false;
+		if (!SampleExtendedReport::BuildReport(buffer, sizeof(buffer), size, meta, odo, extra)) return false;
 		if (size == 0 || size > sizeof(buffer)) return false;
 		size_t boundedSize = 99;
-		if (HallLamp::Odometry::Report::Build(buffer, size - 1, boundedSize, record) || boundedSize != 0) return false;
-		if (!HallLamp::Odometry::Report::Build(buffer, size, boundedSize, record) || boundedSize != size) return false;
+		if (SampleExtendedReport::BuildReport(buffer, size - 1, boundedSize, meta, odo, extra) || boundedSize != 0)
+		{
+			return false;
+		}
+		if (!SampleExtendedReport::BuildReport(buffer, size, boundedSize, meta, odo, extra) || boundedSize != size)
+		{
+			return false;
+		}
+
 		CfsDecoder decoder(buffer, size);
 		uint64_t version = 0;
 		if (decoder.ReadVersion(version) != CfsResult::Success || version != 1) return false;
@@ -229,20 +289,20 @@ namespace
 			|| !ExpectUnsigned(decoder, CfsNumeric::Code, 0x7F3D5EBFUL)
 			|| !ExpectUnsigned(decoder, CfsNumeric::Version, 1) || !ExpectEndStructure(decoder)) return false;
 		if (!ExpectBeginConcept(decoder, CfsConcept::Installation)
-			|| !ExpectUnsigned(decoder, CfsNumeric::Code, Device::Installation::Id)
-			|| !ExpectText(decoder, Device::Installation::Name) || !ExpectEndStructure(decoder)) return false;
-		if (!ExpectFirmwareVersion(decoder, Device::Version::Firmware)) return false;
+			|| !ExpectUnsigned(decoder, CfsNumeric::Code, meta.InstallationId)
+			|| !ExpectText(decoder, meta.InstallationName) || !ExpectEndStructure(decoder)) return false;
+		if (!ExpectFirmwareVersion(decoder, meta.Firmware)) return false;
 
 		OdoLight::HardwareDescriptor expectedHw{};
-		expectedHw.Fixture = OdoLight::LampFixtureEnum::LedStrip;
-		expectedHw.Dimmable = true;
-		expectedHw.MultiEmitter = true;
-		expectedHw.Place = OdoLight::PlaceContextEnum::Entryway;
-		expectedHw.Layout = OdoLight::LampLayoutEnum::Single;
-		expectedHw.Color = OdoLight::ColorCapabilityEnum::Rgbw;
+		expectedHw.Fixture = meta.Fixture;
+		expectedHw.Dimmable = meta.Dimmable;
+		expectedHw.MultiEmitter = meta.MultiEmitter;
+		expectedHw.Place = meta.Place;
+		expectedHw.Layout = meta.Layout;
+		expectedHw.Color = meta.Color;
 		if (!ExpectHardwareDescriptor(decoder, expectedHw)
-			|| !ExpectFlagsStructure(decoder, CfsConcept::Controller, OdoLight::ToMask(OdoLight::ControlFlags::Automatic))
-			|| !ExpectFlagsStructure(decoder, CfsConcept::Sensor, OdoLight::ToMask(OdoLight::SensorFlags::Presence)))
+			|| !ExpectFlagsStructure(decoder, CfsConcept::Controller, OdoLight::ToMask(meta.Control))
+			|| !ExpectFlagsStructure(decoder, CfsConcept::Sensor, OdoLight::ToMask(meta.Sensors)))
 		{
 			return false;
 		}
@@ -279,18 +339,20 @@ namespace
 		return !OdoLight::InstallationReport::BuildReport(buffer, sizeof(buffer), size, meta, odo) && size == 0;
 	}
 
-	bool TestHallLampBootErrorReport()
+	bool TestBootErrorReport()
 	{
 		using ErrorReport = Inertia::Components::CompactFieldStream::Documents::ErrorReport;
 		using BootErrorEnum = Inertia::Components::CompactFieldStream::Documents::BootErrorEnum;
 		using IndicatorSender = Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ParallelTransmitter<1, 48>;
 		using OpticalError = Inertia::Components::SmokeSignals::Optical::ProtocolDetail::ErrorEnum;
 
+		static constexpr uint32_t TestDeviceId = 0x12345678UL;
+		static constexpr ErrorReport::FirmwareVersionStruct TestFirmware{ 3, 0, 0 };
+
 		uint8_t buffer[48];
 		size_t size = 0;
 		const ErrorReport::ErrorInfoStruct info{ BootErrorEnum::StorageInitFailed };
-		if (!ErrorReport::Build(buffer, sizeof(buffer), size, info,
-			Device::Installation::Id, Device::Version::Firmware))
+		if (!ErrorReport::Build(buffer, sizeof(buffer), size, info, TestDeviceId, TestFirmware))
 		{
 			return false;
 		}
@@ -306,9 +368,9 @@ namespace
 			&& ExpectUnsigned(decoder, CfsNumeric::Version, ErrorReport::SchemaVersion)
 			&& ExpectEndStructure(decoder)
 			&& ExpectBeginConcept(decoder, CfsConcept::Device)
-			&& ExpectUnsigned(decoder, CfsNumeric::Code, Device::Installation::Id)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, TestDeviceId)
 			&& ExpectEndStructure(decoder)
-			&& ExpectFirmwareVersion(decoder, Device::Version::Firmware)
+			&& ExpectFirmwareVersion(decoder, TestFirmware)
 			&& ExpectBeginConcept(decoder, CfsConcept::Error)
 			&& ExpectBeginConcept(decoder, CfsConcept::Boot)
 			&& ExpectUnsigned(decoder, CfsNumeric::Code, static_cast<uint8_t>(BootErrorEnum::StorageInitFailed))
@@ -334,17 +396,31 @@ namespace
 
 	bool TestMaximumPayload()
 	{
-		HallLamp::Odometry::Record record{};
-		record.Base.OdometryStartDate.Year = UINT16_MAX;
-		record.Base.OdometryStartDate.Month = UINT8_MAX;
-		record.Base.OdometryStartDate.Day = UINT8_MAX;
-		record.Base.BootCounter = UINT64_MAX;
-		record.Base.UpTimeSeconds = UINT64_MAX;
-		record.Installation.ActiveSeconds = UINT64_MAX;
-		record.Installation.PresenceDetectionCount = UINT64_MAX;
-		uint8_t buffer[HallLamp::Odometry::Report::MaxPayloadBytes];
+		OdoLight::InstallationReport::Metadata meta{};
+		meta.InstallationId = UINT32_MAX;
+		meta.InstallationName = "MaxPayloadLamp";
+		meta.Firmware = { UINT8_MAX, UINT8_MAX, UINT8_MAX };
+		meta.Fixture = OdoLight::LampFixtureEnum::LedStrip;
+		meta.Dimmable = true;
+		meta.MultiEmitter = true;
+		meta.Place = OdoLight::PlaceContextEnum::Entryway;
+		meta.Layout = OdoLight::LampLayoutEnum::Single;
+		meta.Color = OdoLight::ColorCapabilityEnum::Rgbw;
+		meta.Control = OdoLight::ControlFlags::Automatic;
+		meta.Sensors = OdoLight::SensorFlags::Presence;
+
+		OdoLight::InstallationReport::Odometry odo{};
+		odo.StartYear = UINT16_MAX;
+		odo.StartMonth = UINT8_MAX;
+		odo.StartDay = UINT8_MAX;
+		odo.BootCounter = UINT64_MAX;
+		odo.UpTimeSeconds = UINT64_MAX;
+
+		const SampleExtendedMetrics extra{ { UINT64_MAX }, { UINT64_MAX } };
+		uint8_t buffer[136];
 		size_t size = 0;
-		return HallLamp::Odometry::Report::Build(buffer, sizeof(buffer), size, record) && size <= sizeof(buffer);
+		return SampleExtendedReport::BuildReport(buffer, sizeof(buffer), size, meta, odo, extra)
+			&& size <= sizeof(buffer);
 	}
 
 	bool TestDefaultMetadataOmitsEmptyFlags()
@@ -578,8 +654,8 @@ void setup()
 {
 	Serial.begin(115200);
 	const bool pass = TestBuildAndDecodeFullReport() && TestBufferTooSmallFailsCleanly()
-		&& TestMissingFirmwareVersionFails() && TestHallLampReport() && TestInvalidDocumentId()
-		&& TestHallLampBootErrorReport() && TestMaximumPayload()
+		&& TestMissingFirmwareVersionFails() && TestExtendedOdometryReport() && TestInvalidDocumentId()
+		&& TestBootErrorReport() && TestMaximumPayload()
 		&& TestDefaultMetadataOmitsEmptyFlags() && TestComposedExtensions()
 		&& TestExtendedController();
 	Serial.println(pass ? F("RESULT: PASS") : F("RESULT: FAIL"));
