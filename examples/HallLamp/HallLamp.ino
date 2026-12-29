@@ -42,7 +42,7 @@ IntegerRay::Engine::TemplateRayEngine<Device::Strip::DriverType::color_t,
 	Device::Strip::BufferLedCount,
 	IntegerRay::Engine::ConversionModeEnum::ReuseDrawBuffer,
 	Device::Strip::DriverType> RayEngine(
-		SchedulerBase, StripDriver, Device::Display::TargetPeriodMicros);
+	SchedulerBase, StripDriver, Device::Display::TargetPeriodMicros);
 
 // Animator for controlling the LED strip animations.
 using AnimatorType = LampStripAnimator<Device::Strip::LedSkipCount>;
@@ -57,18 +57,15 @@ StateControllerTask<Device::Sensor::Pin, AnimatorType, RotatingAnimatorType, dec
 StateController(SchedulerBase, Animator, RotatingAnimator, OdometryInstallation, OdometryManager,
 	OdometryClock, RayEngine, LayeredDrawer, StripDriver, ErrorOutput);
 
-volatile Inertia::Components::Clock::ClockResult ClockFaultResult = Inertia::Components::Clock::ClockResult::Success;
-
-
 void setup()
 {
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
 	Serial.begin(115200);
 #endif
 
-	if (!OdometryClock.Begin())
+	if (!OdometryClock.Begin(StateController))
 	{
-		HallLamp::Odometry::OnClockFault(OdometryClock.GetLastResult());
+		StateController.OnClockFault(OdometryClock.GetLastResult());
 	}
 
 	uint16_t setupError = HallLamp::BootError::None;
@@ -102,12 +99,6 @@ void loop()
 uint32_t LightingMicros()
 {
 	return OdometryClock.Micros();
-}
-
-void HallLamp::Odometry::OnClockFault(const Inertia::Components::Clock::ClockResult result)
-{
-	ClockFaultResult = result;
-	StateController.EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::ClockFault);
 }
 
 // Application-owned AVR Timer1 compare-A interrupt vector for OdometryClock.

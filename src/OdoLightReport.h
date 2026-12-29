@@ -15,8 +15,8 @@ namespace OdoLight
 	 * - Id           { Code, Version = 1 }
 	 * - Installation { Code, Text? }
 	 * - Hardware     { ByteArray(3) }               (always emitted: Fixture, Dimmable, MultiEmitter, Place, Layout, Color)
-	 * - Controller   { Flags?, ... }                (optional root sibling; emitted when ControlFlags != 0 or controller extension present)
-	 * - Sensor       { Flags }                      (optional root sibling; emitted when SensorFlags != 0)
+	 * - Controller   { Flags?, ... }                (optional root sibling; emitted when ControlFlags != None or controller extension present)
+	 * - Sensor       { Flags }                      (optional root sibling; emitted when SensorFlags != None)
 	 * - Odometer     { Boot { Counter }, DurationSeconds, DateYMD?, ... } (extensible inside Odometer)
 	 * - ...          optional installation-specific structures at report root
 	 *
@@ -47,8 +47,8 @@ namespace OdoLight
 			PlaceContextEnum Place = PlaceContextEnum::Unknown;
 			LampLayoutEnum Layout = LampLayoutEnum::Unknown;
 			ColorCapabilityEnum Color = ColorCapabilityEnum::Unknown;
-			uint8_t Control = ControlFlags::None;
-			uint8_t Sensors = SensorFlags::None;
+			ControlFlags Control = ControlFlags::None;
+			SensorFlags Sensors = SensorFlags::None;
 		};
 
 		struct Odometry
@@ -67,9 +67,9 @@ namespace OdoLight
 			using Fields = CfsFields<ExtraMembers...>;
 			static constexpr bool HasFields = sizeof...(ExtraMembers) > 0;
 
-			static bool WriteThunk(CfsEncoder& encoder, const void* context)
+			static bool Write(CfsEncoder& encoder, const ExtraType& value)
 			{
-				return Fields::Write(encoder, *static_cast<const ExtraType*>(context)).IsSuccess();
+				return Fields::Write(encoder, value).IsSuccess();
 			}
 		};
 
@@ -80,39 +80,34 @@ namespace OdoLight
 			using Fields = CfsFields<>;
 			static constexpr bool HasFields = false;
 
-			static bool WriteThunk(CfsEncoder&, const void*)
+			static bool Write(CfsEncoder&, const EmptyValue&)
 			{
 				return true;
 			}
 		};
 
-		using WriterCallback = bool (*)(CfsEncoder&, const void*);
-
-		static bool WriteFlagsStructure(CfsEncoder& encoder, const CfsConcept concept, const uint64_t flags)
-		{
-			return encoder.BeginStructure(concept) == CfsResult::Success
-				&& encoder.WriteUnsigned(CfsNumeric::Flags, flags) == CfsResult::Success
-				&& encoder.EndStructure() == CfsResult::Success;
-		}
-
-		static bool BuildCustom(
+		template<
+			typename OdometrySection = EmptySection,
+			typename ReportSection = EmptySection,
+			typename ControllerSection = EmptySection>
+		static bool BuildSections(
 			uint8_t* buffer,
-			size_t capacity,
+			const size_t capacity,
 			size_t& outSize,
 			const Metadata& meta,
 			const Odometry& odo,
-			WriterCallback odometryWriter = nullptr,
-			const void* odometryContext = nullptr,
-			WriterCallback reportWriter = nullptr,
-			const void* reportContext = nullptr,
-			WriterCallback controllerWriter = nullptr,
-			const void* controllerContext = nullptr)
+			const typename OdometrySection::ValueType& odometryExtra,
+			const typename ReportSection::ValueType& reportExtra,
+			const typename ControllerSection::ValueType& controllerExtra)
 		{
 			outSize = 0;
 			if (meta.DocumentId == 0) return false;
 			CfsEncoder encoder(buffer, capacity);
 			if (!ReportDetail::WriteIdentity(encoder, meta.DocumentId, SchemaVersion,
-				meta.InstallationId, meta.InstallationName)) return false;
+				meta.InstallationId, meta.InstallationName))
+			{
+				return false;
+			}
 
 			// 3. Hardware Self-Description: 3-byte packed physical descriptor + optional Control/Sensor structures
 			HardwareDescriptor hardware{};
@@ -122,48 +117,38 @@ namespace OdoLight
 			hardware.Place = meta.Place;
 			hardware.Layout = meta.Layout;
 			hardware.Color = meta.Color;
-			uint8_t packedHardware[HardwareDescriptor::PackedSize]{};
-			hardware.Pack(packedHardware);
+			if (!ReportDetail::WriteHardware(encoder, hardware)) return false;
 
-			if (encoder.BeginStructure(CfsConcept::Hardware) != CfsResult::Success) return false;
-			if (encoder.WriteByteArray(packedHardware, HardwareDescriptor::PackedSize) != CfsResult::Success) return false;
-			if (encoder.EndStructure() != CfsResult::Success) return false;
-
-			if (meta.Control != ControlFlags::None || controllerWriter != nullptr)
+			if (HasAny(meta.Control) || ControllerSection::HasFields)
 			{
 				if (encoder.BeginStructure(CfsConcept::Controller) != CfsResult::Success) return false;
-				if (meta.Control != ControlFlags::None
-					&& encoder.WriteUnsigned(CfsNumeric::Flags, meta.Control) != CfsResult::Success)
+				if (HasAny(meta.Control)
+					&& encoder.WriteUnsigned(CfsNumeric::Flags, ToMask(meta.Control)) != CfsResult::Success)
 				{
 					return false;
 				}
-				if (controllerWriter != nullptr && !controllerWriter(encoder, controllerContext))
+				if (ControllerSection::HasFields && !ControllerSection::Write(encoder, controllerExtra))
 				{
 					return false;
 				}
 				if (encoder.EndStructure() != CfsResult::Success) return false;
 			}
-			if (meta.Sensors != SensorFlags::None
-				&& !WriteFlagsStructure(encoder, CfsConcept::Sensor, meta.Sensors))
+			if (HasAny(meta.Sensors)
+				&& !ReportDetail::WriteFlagsStructure(encoder, CfsConcept::Sensor, ToMask(meta.Sensors)))
 			{
 				return false;
 			}
 
 			// 4. Odometry snapshot (universal base + optional installation-specific odometry fields)
-			if (encoder.BeginStructure(CfsConcept::Odometer) != CfsResult::Success) return false;
-			if (encoder.BeginStructure(CfsConcept::Boot) != CfsResult::Success) return false;
-			if (encoder.WriteUnsigned(CfsNumeric::Counter, odo.BootCounter) != CfsResult::Success) return false;
-			if (encoder.EndStructure() != CfsResult::Success) return false;
-			if (encoder.WriteUnsigned(CfsNumeric::DurationSeconds, odo.UpTimeSeconds) != CfsResult::Success) return false;
-			if (odo.StartYear > 0)
+			if (!ReportDetail::BeginBaseOdometry(encoder, odo.BootCounter, odo.UpTimeSeconds,
+				odo.StartYear, odo.StartMonth, odo.StartDay))
 			{
-				const uint64_t ymd[3] = { odo.StartYear, odo.StartMonth, odo.StartDay };
-				if (encoder.WriteUnsignedLayout(CfsNumeric::DateYMD, ymd, 3) != CfsResult::Success) return false;
+				return false;
 			}
-			if (odometryWriter != nullptr && !odometryWriter(encoder, odometryContext)) return false;
+			if (OdometrySection::HasFields && !OdometrySection::Write(encoder, odometryExtra)) return false;
 			if (encoder.EndStructure() != CfsResult::Success) return false;
 
-			if (reportWriter != nullptr && !reportWriter(encoder, reportContext)) return false;
+			if (ReportSection::HasFields && !ReportSection::Write(encoder, reportExtra)) return false;
 
 			if (encoder.Finish() != CfsResult::Success) return false;
 
@@ -173,12 +158,13 @@ namespace OdoLight
 
 		static bool BuildReport(
 			uint8_t* buffer,
-			size_t capacity,
+			const size_t capacity,
 			size_t& outSize,
 			const Metadata& meta,
 			const Odometry& odo)
 		{
-			return BuildCustom(buffer, capacity, outSize, meta, odo);
+			const EmptySection::EmptyValue empty{};
+			return BuildSections<>(buffer, capacity, outSize, meta, odo, empty, empty, empty);
 		}
 
 		template<typename OdometrySection, typename ReportSection, typename ControllerSection = EmptySection>
@@ -190,24 +176,22 @@ namespace OdoLight
 
 			static bool BuildReport(
 				uint8_t* buffer,
-				size_t capacity,
+				const size_t capacity,
 				size_t& outSize,
 				const Metadata& meta,
 				const Odometry& odo,
 				const typename OdometrySection::ValueType& odometryExtra,
 				const typename ReportSection::ValueType& reportExtra)
 			{
-				return BuildCustom(
+				const EmptySection::EmptyValue emptyController{};
+				return BuildSections<OdometrySection, ReportSection, EmptySection>(
 					buffer, capacity, outSize, meta, odo,
-					OdometrySection::HasFields ? &OdometrySection::WriteThunk : nullptr,
-					&odometryExtra,
-					ReportSection::HasFields ? &ReportSection::WriteThunk : nullptr,
-					&reportExtra);
+					odometryExtra, reportExtra, emptyController);
 			}
 
 			static bool BuildReport(
 				uint8_t* buffer,
-				size_t capacity,
+				const size_t capacity,
 				size_t& outSize,
 				const Metadata& meta,
 				const Odometry& odo,
@@ -215,14 +199,9 @@ namespace OdoLight
 				const typename ReportSection::ValueType& reportExtra,
 				const typename ControllerSection::ValueType& controllerExtra)
 			{
-				return BuildCustom(
+				return BuildSections<OdometrySection, ReportSection, ControllerSection>(
 					buffer, capacity, outSize, meta, odo,
-					OdometrySection::HasFields ? &OdometrySection::WriteThunk : nullptr,
-					&odometryExtra,
-					ReportSection::HasFields ? &ReportSection::WriteThunk : nullptr,
-					&reportExtra,
-					ControllerSection::HasFields ? &ControllerSection::WriteThunk : nullptr,
-					&controllerExtra);
+					odometryExtra, reportExtra, controllerExtra);
 			}
 		};
 
@@ -234,16 +213,16 @@ namespace OdoLight
 
 			static bool BuildReport(
 				uint8_t* buffer,
-				size_t capacity,
+				const size_t capacity,
 				size_t& outSize,
 				const Metadata& meta,
 				const Odometry& odo,
 				const ExtraType& odometryExtra)
 			{
-				return BuildCustom(
+				const EmptySection::EmptyValue empty{};
+				return BuildSections<OdometrySection, EmptySection, EmptySection>(
 					buffer, capacity, outSize, meta, odo,
-					OdometrySection::HasFields ? &OdometrySection::WriteThunk : nullptr,
-					&odometryExtra);
+					odometryExtra, empty, empty);
 			}
 		};
 
@@ -255,18 +234,16 @@ namespace OdoLight
 
 			static bool BuildReport(
 				uint8_t* buffer,
-				size_t capacity,
+				const size_t capacity,
 				size_t& outSize,
 				const Metadata& meta,
 				const Odometry& odo,
 				const ExtraType& controllerExtra)
 			{
-				return BuildCustom(
+				const EmptySection::EmptyValue empty{};
+				return BuildSections<EmptySection, EmptySection, ControllerSection>(
 					buffer, capacity, outSize, meta, odo,
-					nullptr, nullptr,
-					nullptr, nullptr,
-					ControllerSection::HasFields ? &ControllerSection::WriteThunk : nullptr,
-					&controllerExtra);
+					empty, empty, controllerExtra);
 			}
 		};
 
@@ -278,17 +255,16 @@ namespace OdoLight
 
 			static bool BuildReport(
 				uint8_t* buffer,
-				size_t capacity,
+				const size_t capacity,
 				size_t& outSize,
 				const Metadata& meta,
 				const Odometry& odo,
 				const ExtraType& extra)
 			{
-				return BuildCustom(
+				const EmptySection::EmptyValue empty{};
+				return BuildSections<EmptySection, ReportSection, EmptySection>(
 					buffer, capacity, outSize, meta, odo,
-					nullptr, nullptr,
-					ReportSection::HasFields ? &ReportSection::WriteThunk : nullptr,
-					&extra);
+					empty, extra, empty);
 			}
 		};
 	};

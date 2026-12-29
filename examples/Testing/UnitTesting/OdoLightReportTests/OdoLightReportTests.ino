@@ -55,8 +55,7 @@ namespace
 
 	bool ExpectHardwareDescriptor(CfsDecoder& decoder, const OdoLight::HardwareDescriptor& expected)
 	{
-		uint8_t expectedBytes[OdoLight::HardwareDescriptor::PackedSize]{};
-		expected.Pack(expectedBytes);
+		const OdoLight::HardwareDescriptor::PackedBytes expectedBytes = expected.Pack();
 
 		CfsEntry entry{};
 		if (!ExpectBeginConcept(decoder, CfsConcept::Hardware)) return false;
@@ -65,13 +64,14 @@ namespace
 			|| entry.Code != static_cast<uint8_t>(CfsNumeric::ByteArray)
 			|| entry.Size != OdoLight::HardwareDescriptor::PackedSize
 			|| entry.Data == nullptr
-			|| memcmp(entry.Data, expectedBytes, OdoLight::HardwareDescriptor::PackedSize) != 0)
+			|| memcmp(entry.Data, expectedBytes.Data, OdoLight::HardwareDescriptor::PackedSize) != 0)
 		{
 			return false;
 		}
 		if (!ExpectEndStructure(decoder)) return false;
 
-		const OdoLight::HardwareDescriptor unpacked = OdoLight::HardwareDescriptor::Unpack(entry.Data);
+		OdoLight::HardwareDescriptor unpacked{};
+		if (!OdoLight::HardwareDescriptor::TryUnpack(entry.Data, entry.Size, unpacked)) return false;
 		return unpacked.Fixture == expected.Fixture
 			&& unpacked.Dimmable == expected.Dimmable
 			&& unpacked.MultiEmitter == expected.MultiEmitter
@@ -141,8 +141,8 @@ namespace
 		expectedHw.Layout = meta.Layout;
 		expectedHw.Color = meta.Color;
 		if (!ExpectHardwareDescriptor(decoder, expectedHw)) return false;
-		if (!ExpectFlagsStructure(decoder, CfsConcept::Controller, meta.Control)) return false;
-		if (!ExpectFlagsStructure(decoder, CfsConcept::Sensor, meta.Sensors)) return false;
+		if (!ExpectFlagsStructure(decoder, CfsConcept::Controller, OdoLight::ToMask(meta.Control))) return false;
+		if (!ExpectFlagsStructure(decoder, CfsConcept::Sensor, OdoLight::ToMask(meta.Sensors))) return false;
 
 		if (!ExpectBeginConcept(decoder, CfsConcept::Odometer)) return false;
 		if (!ExpectBeginConcept(decoder, CfsConcept::Boot)) return false;
@@ -214,8 +214,8 @@ namespace
 		expectedHw.Layout = OdoLight::LampLayoutEnum::Single;
 		expectedHw.Color = OdoLight::ColorCapabilityEnum::Rgbw;
 		if (!ExpectHardwareDescriptor(decoder, expectedHw)
-			|| !ExpectFlagsStructure(decoder, CfsConcept::Controller, OdoLight::ControlFlags::Automatic)
-			|| !ExpectFlagsStructure(decoder, CfsConcept::Sensor, OdoLight::SensorFlags::Presence))
+			|| !ExpectFlagsStructure(decoder, CfsConcept::Controller, OdoLight::ToMask(OdoLight::ControlFlags::Automatic))
+			|| !ExpectFlagsStructure(decoder, CfsConcept::Sensor, OdoLight::ToMask(OdoLight::SensorFlags::Presence)))
 		{
 			return false;
 		}
@@ -420,7 +420,7 @@ namespace
 			&& ExpectEndStructure(decoder)
 			&& ExpectHardwareDescriptor(decoder, defaultHw)
 			&& ExpectBeginConcept(decoder, CfsConcept::Controller)
-			&& ExpectUnsigned(decoder, CfsNumeric::Flags, meta.Control)
+			&& ExpectUnsigned(decoder, CfsNumeric::Flags, OdoLight::ToMask(meta.Control))
 			&& ExpectBeginConcept(decoder, CfsConcept::Ble)
 			&& decoder.Next(macEntry) == CfsResult::Success
 			&& macEntry.Type == CfsEntryType::Bytes

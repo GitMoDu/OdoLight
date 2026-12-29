@@ -16,20 +16,6 @@ Device::Driver StripDriver{ StripTransport };
 IntegerRay::Engine::TemplateRayEngine<Device::Driver::color_t, Device::BufferLedCount,
 	IntegerRay::Engine::ConversionModeEnum::ReuseDrawBuffer, Device::Driver> Engine{
 		Scheduler, StripDriver, 1000 };
-OdoLight::OpticalRayDrawer<2, Device::PayloadCapacity, 1, 4, Device::BufferLedCount> StripSender{
-	IntegerRay::ColorModel::Internal::FromRGB(20, 20, 20),
-	IntegerRay::ColorModel::Internal::FromRGB(5, 5, 5) };
-Optical::ProtocolDetail::ParallelTransmitter<1, 48> IndicatorSender{};
-uint8_t Payload[Device::PayloadCapacity]{};
-uint16_t PayloadSize = 0;
-bool StripStarted = false;
-bool WaitingForBlack = false;
-uint32_t BlackFrameCount = 0;
-
-ISR(TIMER1_COMPA_vect)
-{
-	Inertia::Drivers::Clock::Timer1Hardware::OnCompare();
-}
 
 void Fail()
 {
@@ -45,13 +31,33 @@ uint32_t ClockMicros()
 	return value;
 }
 
+struct BenchMicrosSource
+{
+	uint32_t Micros() const { return ClockMicros(); }
+};
+
+OdoLight::OpticalRayDrawer<2, Device::PayloadCapacity, 1, 4, Device::BufferLedCount,
+	Optical::LaneModeEnum::Monochrome, BenchMicrosSource> StripSender{
+	IntegerRay::ColorModel::Internal::FromRGB(20, 20, 20),
+	IntegerRay::ColorModel::Internal::FromRGB(5, 5, 5) };
+Optical::ProtocolDetail::ParallelTransmitter<1, 48> IndicatorSender{};
+uint8_t Payload[Device::PayloadCapacity]{};
+uint16_t PayloadSize = 0;
+bool StripStarted = false;
+bool WaitingForBlack = false;
+uint32_t BlackFrameCount = 0;
+
+ISR(TIMER1_COMPA_vect)
+{
+	Inertia::Drivers::Clock::Timer1Hardware::OnCompare();
+}
+
 void setup()
 {
 	pinMode(LED_BUILTIN, OUTPUT);
 	if (ClockSource.StartResult(Inertia::Drivers::Clock::Timer1Hardware::DefaultPrescaler())
 		!= Clock::ClockResult::Success || Elapsed.Begin() != Clock::ClockResult::Success) Fail();
 	if (!StripDriver.Setup() || !Engine.Setup() || !Engine.SetMicrosSource(ClockMicros)) Fail();
-	StripSender.SetMicrosSource([](void*) { return ClockMicros(); });
 
 	size_t size = 0;
 	const Documents::ErrorReport::ErrorInfoStruct info{ Documents::BootErrorEnum::OdometryFailed };

@@ -9,11 +9,17 @@ namespace OdoLight
 	/**
 	 * Thin integration adapter bridging Inertia's ParallelLaneRenderer to
 	 * IntegerRay's IRayDrawer interface via IOpticalPixelSink.
+	 *
+	 * Uses its own real-time TimeSourceType (defaulting to Inertia's
+	 * ArduinoMicrosSource) rather than RayEngine's frame-congruent animation
+	 * timestamp, since optical cell pacing may hold RayEngine in Drawing
+	 * between symbol transitions.
 	 */
 	template<uint16_t BlobLeds, uint16_t MaxPayloadBytes, uint16_t GapLeds, uint8_t Lanes,
 		uint16_t MaxLedCount = 0,
 		::Inertia::Components::SmokeSignals::Optical::LaneModeEnum LaneMode
-		= ::Inertia::Components::SmokeSignals::Optical::LaneModeEnum::Monochrome>
+		= ::Inertia::Components::SmokeSignals::Optical::LaneModeEnum::Monochrome,
+		typename TimeSourceType = ::Inertia::Components::Clock::ArduinoMicrosSource>
 	class OpticalRayDrawer final : public IntegerRay::IRayDrawer
 	{
 	public:
@@ -24,8 +30,6 @@ namespace OdoLight
 
 		static constexpr uint8_t LaneCount = RendererType::LaneCount;
 		static constexpr uint32_t RequiredLedCount = RendererType::RequiredLedCount;
-
-		using MicrosSourceCallback = uint32_t (*)(void*);
 
 	private:
 		struct BufferSink final : ::Inertia::Components::SmokeSignals::Optical::IOpticalPixelSink
@@ -58,34 +62,32 @@ namespace OdoLight
 			}
 		};
 
+		static TimeSourceType& DefaultTimeSource()
+		{
+			static TimeSourceType instance{};
+			return instance;
+		}
+
 		RendererType Renderer{};
+		TimeSourceType& TimeSource;
 		IntegerRay::color_t OnColor;
 		IntegerRay::color_t LowColor;
-		MicrosSourceCallback MicrosSource = nullptr;
-		void* MicrosContext = nullptr;
-
-		uint32_t NowMicros() const
-		{
-			return MicrosSource != nullptr ? MicrosSource(MicrosContext) : micros();
-		}
 
 	public:
 		explicit OpticalRayDrawer(
 			const IntegerRay::color_t onColor = { 20, 20, 20 },
-			const IntegerRay::color_t lowColor = { 5, 5, 5 },
-			const MicrosSourceCallback microsSource = nullptr,
-			void* const microsContext = nullptr)
-			: OnColor(onColor)
-			, LowColor(lowColor)
-			, MicrosSource(microsSource)
-			, MicrosContext(microsContext)
+			const IntegerRay::color_t lowColor = { 5, 5, 5 })
+			: OpticalRayDrawer(DefaultTimeSource(), onColor, lowColor)
 		{}
 
-		void SetMicrosSource(const MicrosSourceCallback microsSource, void* const microsContext = nullptr)
-		{
-			MicrosSource = microsSource;
-			MicrosContext = microsContext;
-		}
+		explicit OpticalRayDrawer(
+			TimeSourceType& timeSource,
+			const IntegerRay::color_t onColor = { 20, 20, 20 },
+			const IntegerRay::color_t lowColor = { 5, 5, 5 })
+			: TimeSource(timeSource)
+			, OnColor(onColor)
+			, LowColor(lowColor)
+		{}
 
 		ErrorEnum Start(const uint8_t* payload, const uint16_t size)
 		{
@@ -99,7 +101,7 @@ namespace OdoLight
 		bool OnDraw(IntegerRay::IRayBuffer& buffer, const uint32_t, const uint16_t) override
 		{
 			BufferSink sink(buffer, OnColor, LowColor);
-			return Renderer.Render(sink, NowMicros());
+			return Renderer.Render(sink, TimeSource.Micros());
 		}
 	};
 }

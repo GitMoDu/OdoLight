@@ -12,7 +12,12 @@ namespace HallLamp
 {
 	namespace Odometry
 	{
-		void OnClockFault(Inertia::Components::Clock::ClockResult result);
+		class IClockFaultHandler
+		{
+		public:
+			virtual ~IClockFaultHandler() = default;
+			virtual void OnClockFault(Inertia::Components::Clock::ClockResult result) = 0;
+		};
 
 		// Interrupt-backed AVR Timer1 monotonic clock (4 us ticks, 196.608 ms compare-A period at 16 MHz),
 		// surviving SK6812 bit-bang interrupt blackouts (~6.1 ms) without losing ticks or requiring frame estimates.
@@ -22,6 +27,7 @@ namespace HallLamp
 			using SourceType = Inertia::Drivers::Clock::AvrTimer1InterruptCounter;
 			using ElapsedClockType = Inertia::Components::Clock::ElapsedClock<SourceType>;
 
+			IClockFaultHandler* FaultHandler = nullptr;
 			SourceType Source{};
 			ElapsedClockType Elapsed{ Source };
 			Inertia::Components::Clock::ClockResult LastResult = Inertia::Components::Clock::ClockResult::Success;
@@ -31,8 +37,9 @@ namespace HallLamp
 			Clock(const Clock&) = delete;
 			Clock& operator=(const Clock&) = delete;
 
-			bool Begin()
+			bool Begin(IClockFaultHandler& faultHandler)
 			{
+				FaultHandler = &faultHandler;
 				LastResult = Source.StartResult(Inertia::Drivers::Clock::Timer1Hardware::DefaultPrescaler());
 				if (LastResult != Inertia::Components::Clock::ClockResult::Success)
 				{
@@ -63,17 +70,25 @@ namespace HallLamp
 			uint32_t Millis()
 			{
 				uint32_t value = 0;
-				const auto result = Elapsed.ReadMillis(value);
-				if (result != Inertia::Components::Clock::ClockResult::Success) OnClockFault(result);
+				LastResult = Elapsed.ReadMillis(value);
+				if (LastResult != Inertia::Components::Clock::ClockResult::Success) Fail();
 				return value;
 			}
 
 			uint32_t Micros()
 			{
 				uint32_t value = 0;
-				const auto result = Elapsed.ReadMicros(value);
-				if (result != Inertia::Components::Clock::ClockResult::Success) OnClockFault(result);
+				LastResult = Elapsed.ReadMicros(value);
+				if (LastResult != Inertia::Components::Clock::ClockResult::Success) Fail();
 				return value;
+			}
+
+		private:
+			void Fail()
+			{
+				if (FaultHandler != nullptr) FaultHandler->OnClockFault(LastResult);
+				// Never return a timestamp after a failed read, even if the handler returns.
+				while (true) {}
 			}
 		};
 

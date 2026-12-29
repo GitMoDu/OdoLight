@@ -103,8 +103,8 @@ namespace Device
 		static constexpr auto Place = OdoLight::PlaceContextEnum::Entryway;
 		static constexpr auto Layout = OdoLight::LampLayoutEnum::Single;
 		static constexpr auto Color = OdoLight::ColorCapabilityEnum::Rgbw;
-		static constexpr uint8_t Control = OdoLight::ControlFlags::Automatic;
-		static constexpr uint8_t Sensors = OdoLight::SensorFlags::Presence;
+		static constexpr auto Control = OdoLight::ControlFlags::Automatic;
+		static constexpr auto Sensors = OdoLight::SensorFlags::Presence;
 	}
 
 	namespace Optical
@@ -117,7 +117,7 @@ namespace Device
 		static constexpr uint16_t GapLeds = 1;
 		static constexpr uint8_t LaneCount = 4;
 		static constexpr uint8_t BootTransmissionCount = 2;
-		static constexpr uint32_t LocatorDurationMillis = 200;
+		static constexpr uint32_t LocatorDurationMillis = 1500;
 		static constexpr uint32_t TargetPeriodMicros = 1000;
 	}
 

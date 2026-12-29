@@ -7,6 +7,7 @@
 #include "BootErrorOutput.h"
 #include <OdoLightOpticalRayDrawer.h>
 #include "Odometry/Report.h"
+#include "OdometryLocatorDrawer.h"
 
 // Boot waits for odometry and forks to normal reporting or a stopped error state.
 // StartupFade enters Idle when its startup animation ends; Idle enters RampUp on stable presence.
@@ -14,7 +15,7 @@
 // Active enters RampDown after the active delay; RampDown enters Idle when its animation ends.
 // Presence during RampDown restarts RampUp, and presence during Active resets the delay.
 template<uint8_t SensorPin, typename AnimatorType, typename OverlayAnimatorType, typename EngineType>
-class StateControllerTask : private TS::Task
+class StateControllerTask : private TS::Task, public HallLamp::Odometry::IClockFaultHandler
 {
 private:
 	AnimatorType& Animator;
@@ -32,35 +33,14 @@ private:
 		HallLamp::Odometry::Report::MaxPayloadBytes,
 		Device::Optical::GapLeds,
 		Device::Optical::LaneCount,
-		Device::Strip::BufferLedCount>;
+		Device::Strip::BufferLedCount,
+		::Inertia::Components::SmokeSignals::Optical::LaneModeEnum::Monochrome,
+		HallLamp::Odometry::Clock>;
 	using OpticalErrorEnum = OpticalDrawerType::ErrorEnum;
 
-	class LocatorDrawerType final : public IntegerRay::IRayDrawer
-	{
-	public:
-		bool OnDraw(IntegerRay::IRayBuffer& buffer, const uint32_t, const uint16_t) override
-		{
-			const auto white = IntegerRay::ColorModel::Internal::FromRGB(
-				Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness);
-			for (uint16_t index = 0; index < buffer.GetCount(); ++index)
-			{
-				const bool lane = index < OpticalDrawerType::RequiredLedCount
-					&& index % (Device::Optical::BlobLeds + Device::Optical::GapLeds) < Device::Optical::BlobLeds;
-				buffer.Set(lane ? white : IntegerRay::ColorModel::Internal::BLACK, index);
-			}
-			return true;
-		}
-	};
-	LocatorDrawerType LocatorDrawer{};
+	HallLamp::OdometryLocatorDrawer<OpticalDrawerType> LocatorDrawer{};
 
-	static uint32_t ReadOpticalMicros(void* const context)
-	{
-		return static_cast<HallLamp::Odometry::Clock*>(context)->Micros();
-	}
-
-	OpticalDrawerType OpticalDrawer{
-		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness),
-		IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::LowBrightness, Device::Optical::LowBrightness, Device::Optical::LowBrightness)};
+	OpticalDrawerType OpticalDrawer;
 	uint16_t ReportSize = 0;
 	OpticalErrorEnum ReportError = OpticalErrorEnum::None;
 	uint32_t BlackFrameCount = 0;
@@ -91,8 +71,11 @@ public:
 		, NormalDrawer(normalDrawer)
 		, StripDriver(stripDriver)
 		, ErrorOutput(errorOutput)
+		, OpticalDrawer(
+			clock,
+			IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::HighBrightness, Device::Optical::HighBrightness, Device::Optical::HighBrightness),
+			IntegerRay::ColorModel::Internal::FromRGB(Device::Optical::LowBrightness, Device::Optical::LowBrightness, Device::Optical::LowBrightness))
 	{
-		OpticalDrawer.SetMicrosSource(&ReadOpticalMicros, &Clock);
 		static_assert(Device::Optical::BootTransmissionCount > 0, "At least one odometry report is required.");
 		static_assert(OpticalDrawerType::RequiredLedCount <= Device::Strip::BufferLedCount,
 			"The optical layout must fit the strip drawing buffer.");
@@ -121,6 +104,11 @@ public:
 	OpticalErrorEnum GetOpticalError() const
 	{
 		return ReportError != OpticalErrorEnum::None ? ReportError : OpticalDrawer.GetLastError();
+	}
+
+	void OnClockFault(Inertia::Components::Clock::ClockResult) override
+	{
+		EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::ClockFault);
 	}
 
 	void EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum error)

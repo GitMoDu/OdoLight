@@ -117,29 +117,135 @@ namespace OdoLight
 		Rgbw = 4
 	};
 
-	// Bitmask emitted in CFS `Controller { Flags }` (omitted when None / power-switched).
-	namespace ControlFlags
+	// Strongly-typed bitmask emitted in CFS `Controller { Flags }` (omitted when None / power-switched).
+	enum class ControlFlags : uint8_t
 	{
-		static constexpr uint8_t None = 0x00;
-		static constexpr uint8_t Manual = 1u << 0;
-		static constexpr uint8_t Automatic = 1u << 1;
-		static constexpr uint8_t Ir = 1u << 2;
-		static constexpr uint8_t Rf = 1u << 3;
-		static constexpr uint8_t Ble = 1u << 4;
-		static constexpr uint8_t Wifi = 1u << 5;
-		static constexpr uint8_t Wired = 1u << 6;
+		None = 0x00,
+		Manual = 1u << 0,
+		Automatic = 1u << 1,
+		Ir = 1u << 2,
+		Rf = 1u << 3,
+		Ble = 1u << 4,
+		Wifi = 1u << 5,
+		Wired = 1u << 6
+	};
+
+	// Strongly-typed bitmask emitted in CFS `Sensor { Flags }` (omitted when None).
+	enum class SensorFlags : uint8_t
+	{
+		None = 0x00,
+		Motion = 1u << 0,
+		Presence = 1u << 1,
+		AmbientLight = 1u << 2,
+		Proximity = 1u << 3,
+		Touch = 1u << 4,
+		Contact = 1u << 5
+	};
+
+	constexpr uint8_t ToMask(const ControlFlags flags)
+	{
+		return static_cast<uint8_t>(flags);
 	}
 
-	// Bitmask emitted in CFS `Sensor { Flags }` (omitted when None).
-	namespace SensorFlags
+	constexpr bool HasAny(const ControlFlags flags)
 	{
-		static constexpr uint8_t None = 0x00;
-		static constexpr uint8_t Motion = 1u << 0;
-		static constexpr uint8_t Presence = 1u << 1;
-		static constexpr uint8_t AmbientLight = 1u << 2;
-		static constexpr uint8_t Proximity = 1u << 3;
-		static constexpr uint8_t Touch = 1u << 4;
-		static constexpr uint8_t Contact = 1u << 5;
+		return flags != ControlFlags::None;
+	}
+
+	constexpr bool HasFlag(const ControlFlags flags, const ControlFlags flag)
+	{
+		return (ToMask(flags) & ToMask(flag)) != 0;
+	}
+
+	constexpr ControlFlags operator|(const ControlFlags lhs, const ControlFlags rhs)
+	{
+		return static_cast<ControlFlags>(ToMask(lhs) | ToMask(rhs));
+	}
+
+	constexpr ControlFlags operator&(const ControlFlags lhs, const ControlFlags rhs)
+	{
+		return static_cast<ControlFlags>(ToMask(lhs) & ToMask(rhs));
+	}
+
+	constexpr ControlFlags operator^(const ControlFlags lhs, const ControlFlags rhs)
+	{
+		return static_cast<ControlFlags>(ToMask(lhs) ^ ToMask(rhs));
+	}
+
+	constexpr ControlFlags operator~(const ControlFlags flags)
+	{
+		return static_cast<ControlFlags>(~ToMask(flags));
+	}
+
+	inline ControlFlags& operator|=(ControlFlags& lhs, const ControlFlags rhs)
+	{
+		lhs = lhs | rhs;
+		return lhs;
+	}
+
+	inline ControlFlags& operator&=(ControlFlags& lhs, const ControlFlags rhs)
+	{
+		lhs = lhs & rhs;
+		return lhs;
+	}
+
+	inline ControlFlags& operator^=(ControlFlags& lhs, const ControlFlags rhs)
+	{
+		lhs = lhs ^ rhs;
+		return lhs;
+	}
+
+	constexpr uint8_t ToMask(const SensorFlags flags)
+	{
+		return static_cast<uint8_t>(flags);
+	}
+
+	constexpr bool HasAny(const SensorFlags flags)
+	{
+		return flags != SensorFlags::None;
+	}
+
+	constexpr bool HasFlag(const SensorFlags flags, const SensorFlags flag)
+	{
+		return (ToMask(flags) & ToMask(flag)) != 0;
+	}
+
+	constexpr SensorFlags operator|(const SensorFlags lhs, const SensorFlags rhs)
+	{
+		return static_cast<SensorFlags>(ToMask(lhs) | ToMask(rhs));
+	}
+
+	constexpr SensorFlags operator&(const SensorFlags lhs, const SensorFlags rhs)
+	{
+		return static_cast<SensorFlags>(ToMask(lhs) & ToMask(rhs));
+	}
+
+	constexpr SensorFlags operator^(const SensorFlags lhs, const SensorFlags rhs)
+	{
+		return static_cast<SensorFlags>(ToMask(lhs) ^ ToMask(rhs));
+	}
+
+	constexpr SensorFlags operator~(const SensorFlags flags)
+	{
+		return static_cast<SensorFlags>(~ToMask(flags));
+	}
+
+	inline SensorFlags& operator|=(SensorFlags& lhs, const SensorFlags rhs)
+	{
+		lhs = lhs | rhs;
+		return lhs;
+	}
+
+	inline SensorFlags& operator&=(SensorFlags& lhs, const SensorFlags rhs)
+	{
+		lhs = lhs & rhs;
+		return lhs;
+	}
+
+	inline SensorFlags& operator^=(SensorFlags& lhs, const SensorFlags rhs)
+	{
+		lhs = lhs ^ rhs;
+		return lhs;
 	}
 
 	/**
@@ -152,6 +258,11 @@ namespace OdoLight
 	{
 		static constexpr size_t PackedSize = 3;
 
+		struct PackedBytes
+		{
+			uint8_t Data[PackedSize];
+		};
+
 		LampFixtureEnum Fixture = LampFixtureEnum::Unknown;
 		bool Dimmable = false;
 		bool MultiEmitter = false;
@@ -159,7 +270,7 @@ namespace OdoLight
 		LampLayoutEnum Layout = LampLayoutEnum::Unknown;
 		ColorCapabilityEnum Color = ColorCapabilityEnum::Unknown;
 
-		void Pack(uint8_t out[PackedSize]) const
+		void Pack(uint8_t (&out)[PackedSize]) const
 		{
 			out[0] = static_cast<uint8_t>(
 				(static_cast<uint8_t>(Fixture) & 0x3Fu)
@@ -171,7 +282,14 @@ namespace OdoLight
 				| ((static_cast<uint8_t>(Color) & 0x07u) << 4));
 		}
 
-		static HardwareDescriptor Unpack(const uint8_t data[PackedSize])
+		PackedBytes Pack() const
+		{
+			PackedBytes packed{};
+			Pack(packed.Data);
+			return packed;
+		}
+
+		static HardwareDescriptor Unpack(const uint8_t (&data)[PackedSize])
 		{
 			HardwareDescriptor desc{};
 			desc.Fixture = static_cast<LampFixtureEnum>(data[0] & 0x3Fu);
@@ -181,6 +299,19 @@ namespace OdoLight
 			desc.Layout = static_cast<LampLayoutEnum>(data[2] & 0x0Fu);
 			desc.Color = static_cast<ColorCapabilityEnum>((data[2] >> 4) & 0x07u);
 			return desc;
+		}
+
+		static HardwareDescriptor Unpack(const PackedBytes& packed)
+		{
+			return Unpack(packed.Data);
+		}
+
+		static bool TryUnpack(const uint8_t* data, const size_t size, HardwareDescriptor& out)
+		{
+			if (data == nullptr || size < PackedSize) return false;
+			const uint8_t bytes[PackedSize] = { data[0], data[1], data[2] };
+			out = Unpack(bytes);
+			return true;
 		}
 	};
 }
