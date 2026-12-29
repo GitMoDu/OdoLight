@@ -1,4 +1,4 @@
-![OdoLight](https://github.com/GitMoDu/OdoLight/blob/master/media/Banner.jpg)
+![OdoLight](media/Banner.jpg)
 
 # OdoLight
 
@@ -16,6 +16,8 @@
 ## Android App
 
 The companion app in [`Android/OdoLight`](Android/OdoLight/) supports lamp management, optical odometry capture, and optional sync with Google Drive or Microsoft OneDrive. Local lamp management and capture work offline.
+
+![App screenshot 1](media/AppScreenshots.jpg)
 
 See the [Android app README](Android/OdoLight/README.md) for build and cloud configuration details.
 
