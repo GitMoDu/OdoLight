@@ -32,20 +32,9 @@ namespace Device
 	namespace Strip
 	{
 		static constexpr uint8_t OutputPin = 4;
-
-#if defined(HALL_LAMP_ODOMETRY_DEBUG)
-		static constexpr uint16_t LedCount = 143 / 2; // Use half the LED count for debugging to reduce RAM usage.
-#else 
 		static constexpr uint16_t LedCount = 143;
-#endif
-
-#if defined(HALL_LAMP_ODOMETRY_DEBUG)
-		static constexpr uint16_t LedSkipCount = 1;
-		static constexpr uint16_t LedEndSkipCount = 0;
-#else
 		static constexpr uint16_t LedSkipCount = 3; // Connector pixel plus two alignment trim pixels.
 		static constexpr uint16_t LedEndSkipCount = 0;
-#endif
 		static constexpr uint16_t PatternRepeatCount = 5;
 		static_assert(PatternRepeatCount > 0, "The repeating pattern count must be greater than zero.");
 		static_assert(uint32_t(LedSkipCount) + LedEndSkipCount < LedCount,
