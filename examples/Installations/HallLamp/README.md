@@ -15,7 +15,9 @@ The lamp transitions between idle and active lighting, with a rotating sine-shap
 
 ## Controls and lighting modes
 
+![State machine diagram](Media/StateMachineDiagram.svg)
 [State machine (Mermaid)](Media/StateMachine.txt)
+
 
 The active-high presence signal controls the lighting states:
 
