@@ -1,4 +1,11 @@
 
+// Uncomment to debug without a presence sensor. Leave undefined for deployment.
+// #define HALL_LAMP_SIMULATE_PRESENCE
+
+// Destructive: uncomment for the first deployment upload, then comment out and upload again.
+// #define HALL_LAMP_ERASE_EEPROM
+
+
 #define _TASK_OO_CALLBACKS
 //#define _TASK_SLEEP_ON_IDLE_RUN // Not needed, removing it saves ~1kb of flash.
 #include <TScheduler.hpp>
@@ -7,6 +14,9 @@
 #include <InertiaModel.h>
 
 #include "Device.h"
+#if defined(HALL_LAMP_ERASE_EEPROM)
+#include <EEPROM.h>
+#endif
 #include "Model.h"
 #include "Odometry.h"
 #include "LampStripAnimator.h"
@@ -18,12 +28,12 @@
 // Scheduler instance.
 TS::Scheduler SchedulerBase{};
 
-
-// Shared Timer1 monotonic clock, storage, and installation instances.
+// Shared Timer1 monotonic clock.
 HallLamp::Odometry::Clock OdometryClock{};
+
+// Shared storage, and installation instances.
 HallLamp::Odometry::Storage OdometryStorage{};
 HallLamp::Odometry::InstallationManager OdometryInstallation(OdometryClock);
-
 
 // Odometry manager task, for storage and tracking of odometry metrics.
 HallLamp::Odometry::Manager OdometryManager(SchedulerBase, OdometryInstallation, OdometryStorage, OdometryClock);
@@ -37,12 +47,14 @@ HallLamp::Odometry::StatusTask<HallLamp::Odometry::Manager, 1000> OdometryStatus
 Device::Strip::HardwareTransportType HardwareStrip{};
 Device::Strip::DriverType StripDriver(HardwareStrip);
 
-// Ray engine for managing the LED strip animations.
-IntegerRay::Engine::TemplateRayEngine<Device::Strip::DriverType::color_t,
+// Ray engine type for managing the LED strip animations.
+using RayEngineType = IntegerRay::Engine::TemplateRayEngine<Device::Strip::DriverType::color_t,
 	Device::Strip::BufferLedCount,
 	IntegerRay::Engine::ConversionModeEnum::ReuseDrawBuffer,
-	Device::Strip::DriverType> RayEngine(
-	SchedulerBase, StripDriver, Device::Display::TargetPeriodMicros);
+	Device::Strip::DriverType>;
+
+// Ray engine instance, using the scheduler and the strip driver.
+RayEngineType RayEngine(SchedulerBase, StripDriver, Device::Display::TargetPeriodMicros);
 
 // Animator for controlling the LED strip animations.
 using AnimatorType = LampStripAnimator<Device::Strip::LedSkipCount>;
@@ -53,7 +65,7 @@ LayeredRayDrawer LayeredDrawer(Animator, RotatingAnimator);
 
 // State controller for managing startup output and the lamp based on sensor input.
 HallLamp::BootErrorOutput ErrorOutput{};
-StateControllerTask<Device::Sensor::Pin, AnimatorType, RotatingAnimatorType, decltype(RayEngine)>
+StateControllerTask<Device::Sensor::Pin, AnimatorType, RotatingAnimatorType, RayEngineType>
 StateController(SchedulerBase, Animator, RotatingAnimator, OdometryInstallation, OdometryManager,
 	OdometryClock, RayEngine, LayeredDrawer, StripDriver, ErrorOutput);
 
@@ -61,6 +73,20 @@ void setup()
 {
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
 	Serial.begin(115200);
+#endif
+
+#if defined(HALL_LAMP_ERASE_EEPROM)
+	for (uint16_t address = 0; address < EEPROM.length(); ++address)
+	{
+		EEPROM.update(address, 0xFF);
+	}
+	for (uint16_t address = 0; address < EEPROM.length(); ++address)
+	{
+		if (EEPROM.read(address) != 0xFF)
+		{
+			StateController.EnterBootError(Inertia::Components::CompactFieldStream::Documents::BootErrorEnum::StorageInitFailed);
+		}
+	}
 #endif
 
 	if (!OdometryClock.Begin(StateController))

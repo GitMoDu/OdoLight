@@ -33,14 +33,15 @@ namespace HallLamp
 			while (true) { Update(micros()); }
 		}
 
-bool Begin(BootError error)
+		bool Begin(BootError error)
 		{
 			Sender.Cancel();
 			Size = 0;
 			pinMode(LED_BUILTIN, OUTPUT);
 			size_t size = 0;
 			const ErrorReport::ErrorInfoStruct info{ error };
-			BuildFailed = !ErrorReport::Build(Payload, IndicatorPayloadCapacity, size, info, Device::Installation::Id);
+			BuildFailed = !ErrorReport::Build(Payload, IndicatorPayloadCapacity, size, info,
+				Device::Installation::Id, Device::Version::Firmware);
 			if (BuildFailed)
 			{
 				digitalWrite(LED_BUILTIN, HIGH);
@@ -50,7 +51,7 @@ bool Begin(BootError error)
 			return true;
 		}
 
-void Update(uint32_t nowMicros)
+		void Update(uint32_t nowMicros)
 		{
 			if (BuildFailed || Size == 0) return;
 			if (!Sender.IsActive())

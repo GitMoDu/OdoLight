@@ -131,7 +131,7 @@ public:
 private:
 	static bool ReadPresence(const uint32_t timestamp)
 	{
-#if HALL_LAMP_SIMULATE_PRESENCE
+#if defined(HALL_LAMP_SIMULATE_PRESENCE)
 		// 40 s absent, long enough for the full ramp down, then 10 s present.
 		return timestamp % 50000UL >= 40000UL;
 #else

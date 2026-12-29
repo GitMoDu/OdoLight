@@ -63,6 +63,7 @@ namespace HallLamp
 				OdoLight::InstallationReport::Metadata meta{};
 				meta.InstallationId = Device::Installation::Id;
 				meta.InstallationName = Device::Installation::Name;
+				meta.Firmware = Device::Version::Firmware;
 				meta.Fixture = Device::Installation::Fixture;
 				meta.Dimmable = Device::Installation::Dimmable;
 				meta.MultiEmitter = Device::Installation::MultiEmitter;

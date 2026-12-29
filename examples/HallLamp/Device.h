@@ -13,22 +13,7 @@
 #include <OdoLightInertiaStripDriver.h>
 #include <OdoLightMetadata.h>
 
-// Set to 1 to debug without a presence sensor. Keep 0 for deployment.
-#ifndef HALL_LAMP_SIMULATE_PRESENCE
-#define HALL_LAMP_SIMULATE_PRESENCE 0
-#endif
-#if HALL_LAMP_SIMULATE_PRESENCE != 0 && HALL_LAMP_SIMULATE_PRESENCE != 1
-#error HALL_LAMP_SIMULATE_PRESENCE must be 0 or 1.
-#endif
-
-// Destructive: enable for the first deployment upload, then disable and upload again.
-#ifndef HALL_LAMP_ERASE_EEPROM
-#define HALL_LAMP_ERASE_EEPROM 0
-#endif
-#if HALL_LAMP_ERASE_EEPROM != 0 && HALL_LAMP_ERASE_EEPROM != 1
-#error HALL_LAMP_ERASE_EEPROM must be 0 or 1.
-#endif
-
+// Target board: Arduino Pro Mini (ATmega328P AVR, 5V / 16 MHz).
 namespace Device
 {
 	namespace Sensor
@@ -129,13 +114,13 @@ namespace Device
 
 	namespace Storage
 	{
-		// Commit odometry data to EEPROM every 2 hours.
 #if defined(HALL_LAMP_ODOMETRY_DEBUG)
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 10UL;
-#elif HALL_LAMP_SIMULATE_PRESENCE
+#elif defined(HALL_LAMP_SIMULATE_PRESENCE)
 		// Dev board: save often enough to see activity in the next boot's report.
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL;
 #else
+		// Commit odometry data to EEPROM every 2 hours.
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL * 60UL * 2UL;
 #endif
 
@@ -159,8 +144,11 @@ namespace Device
 
 	namespace Version
 	{
-		static constexpr uint8_t Major = 2;
-		static constexpr uint8_t Minor = 2;
+		static constexpr uint8_t Major = 3;
+		static constexpr uint8_t Minor = 0;
+		static constexpr uint8_t Patch = 0;
+		static constexpr Inertia::Components::CompactFieldStream::Documents::ErrorReport::FirmwareVersionStruct Firmware{ Major, Minor, Patch };
+		static_assert(!Firmware.IsEmpty(), "Firmware version must be non-zero.");
 	}
 }
 
