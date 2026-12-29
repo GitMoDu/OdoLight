@@ -21,11 +21,16 @@ The companion app in [`Android/OdoLight`](Android/OdoLight/) supports lamp manag
 
 See the [Android app README](Android/OdoLight/README.md) for build and cloud configuration details.
 
+## Examples
+
+- **[DemoLamp](examples/DemoLamp/)**: Showcase and starter reference for new lamp projects (Arduino Uno/Nano/Pro Mini + WS2812B strip + optional button, with IntegerRay animations, EEPROM odometry, optical reports, and boot error reporting).
+- **[Installations](examples/Installations/)**: Real-world lamp installations built on OdoLight (such as [HallLamp](examples/Installations/HallLamp/)).
+
 ## Dependencies
 
-- [IntegerSignal](https://github.com/GitMoDu/IntegerSignal)
+- [Inertia](https://github.com/GitMoDu/Inertia) (requires [IntegerSignal](https://github.com/GitMoDu/IntegerSignal), [MicroPrimitive](https://github.com/GitMoDu/MicroPrimitive), and [TaskScheduler](https://github.com/arkhipenko/TaskScheduler))
 - [IntegerRay](https://github.com/GitMoDu/IntegerRay)
-- [Inertia](https://github.com/GitMoDu/Inertia)
+- [EmbeddedStorage](https://github.com/GitMoDu/EmbeddedStorage) *(required by EEPROM-backed lamps)*
 
 ## License
 
