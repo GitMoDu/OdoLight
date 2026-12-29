@@ -1,5 +1,6 @@
 package com.dogecoding.odolight.data
 
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.documents.CfsErrorReport
 import com.dogecoding.android_embedded.inertia.components.date_time.TextDate
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProtocol
@@ -54,6 +55,7 @@ object DemoLampSeeder {
         val samplePayload = OdoLightCfsReportEncoder.encodeCfsReport(
             installationId = SIMULATED_INSTALLATION_ID,
             installationName = "Demo Lamp",
+            firmwareVersion = CfsErrorReport.FirmwareVersion(1uL, 0uL, 0uL),
             bootCounter = 12uL,
             upTimeSeconds = 604_800uL,
             startDate = TextDate(2026, 10, 31),
@@ -106,6 +108,7 @@ object DemoLampSeeder {
         val payloadBytes = OdoLightCfsReportEncoder.encodeCfsReport(
             installationId = SIMULATED_INSTALLATION_ID,
             installationName = "Simulated Lamp",
+            firmwareVersion = CfsErrorReport.FirmwareVersion(1uL, 0uL, 0uL),
             bootCounter = bootCounter,
             upTimeSeconds = upTimeSeconds,
             startDate = TextDate(2026, 10, 31),

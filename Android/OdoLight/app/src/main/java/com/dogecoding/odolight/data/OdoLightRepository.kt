@@ -523,6 +523,6 @@ class OdoLightRepository(
         private const val PREFS_NAME = "odolight_app_prefs"
         private const val KEY_DEMO_SEEDED = "demo_lamps_seeded_v1"
         private const val KEY_DEMO_SEED_VERSION = "demo_lamps_seed_version"
-        private const val CURRENT_DEMO_SEED_VERSION = 2
+        private const val CURRENT_DEMO_SEED_VERSION = 3
     }
 }

@@ -10,8 +10,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.dogecoding.odolight.R
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
 import com.dogecoding.odolight.databinding.ItemCaptureRowBinding
+import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.InstallationReportCodec
+import com.dogecoding.odolight.protocol.OdoLightCfsReportDecoder
 import com.dogecoding.odolight.protocol.formatDurationSeconds
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -59,8 +61,12 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
 
             val crcLabel = if (capture.linkCrcValid && capture.recordChecksumValid) "CRC OK" else "CRC WARN"
             val payloadBytes = capture.installationPayloadBytes()
+            val decoded = InstallationReportCodec.decode(payloadBytes)
+            val firmwareLabel = (decoded as? DecodedInstallationMetrics.CfsDocumentMetrics)
+                ?.let { OdoLightCfsReportDecoder.extractMetadata(it.document)?.firmwareVersionLabel }
             val hasParsedBase = capture.recordVersion > 0 || !capture.startDateIso.isNullOrBlank() ||
                 capture.upTimeSeconds > 0L || capture.bootCounter > 0L
+            val versionTag = firmwareLabel?.let { "FW $it" } ?: "v${capture.recordVersion}"
             binding.tvCaptureMetrics.text = when {
                 !hasParsedBase && payloadBytes.isNotEmpty() ->
                     "Opaque record (${InstallationRecordFormats.formatHex(capture.recordFormat)}) • ${payloadBytes.size} B • $crcLabel"
@@ -68,10 +74,9 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
                     "No-record capture • $crcLabel"
                 else ->
                     "Up ${formatDurationSeconds(capture.upTimeSeconds.toULong())} • " +
-                        "${capture.bootCounter} boots • v${capture.recordVersion} • $crcLabel"
+                        "${capture.bootCounter} boots • $versionTag • $crcLabel"
             }
 
-            val decoded = InstallationReportCodec.decode(payloadBytes)
             val summary = LampReportUiParser.summarizeCaptureSpecifics(capture, decoded)
 
             if (summary != null) {

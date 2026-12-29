@@ -53,9 +53,11 @@ class LampReportUiParserTest {
         assertThat(profileMap["Output"]).isEqualTo("Dimmable · Multi-Emitter")
         assertThat(profileMap["Sensors"]).isEqualTo("Motion")
         assertThat(profileMap["Control"]).isEqualTo("Manual, Automatic")
+        assertThat(profileMap["Firmware"]).isEqualTo("v1.0.0")
         assertThat(profileIcons["Color"]).isEqualTo(MetricIcon.COLOR)
         assertThat(profileIcons["Sensors"]).isEqualTo(MetricIcon.SENSOR)
         assertThat(profileIcons["Control"]).isEqualTo(MetricIcon.CONTROL)
+        assertThat(profileIcons["Firmware"]).isEqualTo(MetricIcon.HARDWARE)
 
         // Installation-Specific Metrics (split Light Activity and Sensor without duplicating common base fields)
         assertThat(ui.specificGroups).hasSize(2)
@@ -97,6 +99,12 @@ class LampReportUiParserTest {
         encoder.beginStructure(CfsConcept.INSTALLATION)
         encoder.writeUnsigned(CfsNumeric.CODE, 0x11223344uL)
         encoder.writeText("Bench Light")
+        encoder.endStructure()
+
+        encoder.beginStructure(CfsConcept.FIRMWARE)
+        encoder.writeUnsigned(CfsNumeric.VERSION_MAJOR, 2uL)
+        encoder.writeUnsigned(CfsNumeric.VERSION_MINOR, 2uL)
+        encoder.writeUnsigned(CfsNumeric.VERSION_PATCH, 0uL)
         encoder.endStructure()
 
         encoder.beginStructure(CfsConcept.HARDWARE)
@@ -172,6 +180,9 @@ class LampReportUiParserTest {
         )
 
         val ui = LampReportUiParser.buildDetailUi(LampDetail(lamp, listOf(capture)))
+
+        val profileMap = ui.installationProfile.associate { it.label to it.value }
+        assertThat(profileMap["Firmware"]).isEqualTo("v2.2.0")
 
         assertThat(ui.specificGroups.map { it.title }).containsExactly("Power", "Driver", "Button").inOrder()
 

@@ -322,6 +322,9 @@ object LampReportUiParser {
         if (lamp.hardwareSummary.isNotBlank()) {
             rows += SpecRowUi("Hardware", lamp.hardwareSummary, MetricIcon.HARDWARE)
         }
+        cfsMeta?.firmwareVersionLabel?.let { fwLabel ->
+            rows += SpecRowUi("Firmware", fwLabel, MetricIcon.HARDWARE)
+        }
         rows += SpecRowUi("Optical Scan", lamp.resolvedBlobLayout().displayName, MetricIcon.COMMS)
 
         if (cfsDoc != null) {
@@ -421,6 +424,27 @@ object LampReportUiParser {
             if (extras.isNotEmpty()) {
                 collectStructureGroups(
                     title = "Installation",
+                    concept = concept,
+                    children = extras,
+                    uptimeSeconds = uptimeSeconds,
+                    hasPresenceSensor = hasPresenceSensor,
+                    outGroups = outGroups,
+                )
+            }
+            return
+        }
+
+        // 2b. Firmware version (`Firmware { VersionMajor, VersionMinor, VersionPatch }`)
+        if (concept == CfsConcept.FIRMWARE) {
+            val extras = structure.children.filterNot { child ->
+                child is CompactFieldStreamDocument.CfsNode.Numeric &&
+                    (child.code == CfsNumeric.VERSION_MAJOR.code ||
+                        child.code == CfsNumeric.VERSION_MINOR.code ||
+                        child.code == CfsNumeric.VERSION_PATCH.code)
+            }
+            if (extras.isNotEmpty()) {
+                collectStructureGroups(
+                    title = "Firmware",
                     concept = concept,
                     children = extras,
                     uptimeSeconds = uptimeSeconds,

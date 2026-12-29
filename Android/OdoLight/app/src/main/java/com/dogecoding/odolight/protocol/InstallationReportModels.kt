@@ -1,6 +1,7 @@
 package com.dogecoding.odolight.protocol
 
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.documents.CfsErrorReport
 import com.dogecoding.android_embedded.inertia.components.odometry.OdometryBase
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
@@ -14,6 +15,7 @@ data class InstallationReportMetadata(
     val schemaVersion: Int = DEFAULT_SCHEMA_VERSION,
     val installationId: Long?,
     val installationName: String?,
+    val firmwareVersion: CfsErrorReport.FirmwareVersion? = null,
     val recordFormat: Int = InstallationRecordFormats.CFS_DOCUMENT_V1,
     val fixture: LampFixtureEnum = LampFixtureEnum.UNKNOWN,
     val dimmable: Boolean = false,
@@ -27,6 +29,9 @@ data class InstallationReportMetadata(
 ) {
     val installationIdHex: String
         get() = "0x%08X".format((installationId ?: 0L) and 0xFFFF_FFFFL)
+
+    val firmwareVersionLabel: String?
+        get() = firmwareVersion?.takeIf { !it.isEmpty }?.let { "v$it" }
 
     val controls: Set<ControlFlag>
         get() = ControlFlag.fromMask(controlFlags)

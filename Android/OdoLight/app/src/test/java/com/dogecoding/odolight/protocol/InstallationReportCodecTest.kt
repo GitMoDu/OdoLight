@@ -3,6 +3,7 @@ package com.dogecoding.odolight.protocol
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CfsConcept
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CfsNumeric
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.documents.CfsErrorReport
 import com.dogecoding.android_embedded.inertia.components.date_time.TextDate
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
@@ -46,9 +47,11 @@ class InstallationReportCodecTest {
     fun cfsDocumentInstallationReportRoundTrip() {
         val controlMask = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.AUTOMATIC, ControlFlag.BLE)
         val sensorMask = SensorFlag.toMask(SensorFlag.MOTION, SensorFlag.AMBIENT_LIGHT)
+        val expectedFirmware = CfsErrorReport.FirmwareVersion(2uL, 2uL, 1uL)
         val payload = OdoLightCfsReportEncoder.encodeCfsReport(
             installationId = 0xDE000001L,
             installationName = "Living Room Lamp",
+            firmwareVersion = expectedFirmware,
             bootCounter = 42uL,
             upTimeSeconds = 86_400uL,
             startDate = TextDate(2026, 11, 1),
@@ -68,6 +71,8 @@ class InstallationReportCodecTest {
         assertTrue(directReport.isValidPacket)
         assertEquals(InstallationReportMetadata.DEFAULT_DOCUMENT_ID, directReport.metadata?.documentId)
         assertEquals(0xDE000001L, directReport.metadata?.installationId)
+        assertEquals(expectedFirmware, directReport.metadata?.firmwareVersion)
+        assertEquals("v2.2.1", directReport.metadata?.firmwareVersionLabel)
 
         val packet = CapturedOpticalPacket(
             payloadBytes = payload,
@@ -85,6 +90,8 @@ class InstallationReportCodecTest {
         assertEquals(InstallationReportMetadata.DEFAULT_DOCUMENT_ID, report.metadata?.documentId)
         assertEquals(0xDE000001L, report.metadata?.installationId)
         assertEquals("Living Room Lamp", report.metadata?.installationName)
+        assertEquals(expectedFirmware, report.metadata?.firmwareVersion)
+        assertEquals("v2.2.1", report.metadata?.firmwareVersionLabel)
         assertEquals(LampFixtureEnum.LED_STRIP, report.metadata?.fixture)
         assertEquals(true, report.metadata?.dimmable)
         assertEquals(true, report.metadata?.multiEmitter)

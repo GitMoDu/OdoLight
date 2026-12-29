@@ -36,6 +36,7 @@ class LampMetaFeaturesFormatterTest {
             "Manual, Automatic",
             LampFixtureEnum.LED_STRIP.displayName,
             PlaceContextEnum.LIVING_ROOM.displayName,
+            "FW v1.0.0",
         ).inOrder()
         assertThat(heroMeta.rotatingPages.size).isAtLeast(2)
         assertThat(heroMeta.rotatingPages.first()).isEqualTo("RGBW • Dimmable • Multi-Emitter")

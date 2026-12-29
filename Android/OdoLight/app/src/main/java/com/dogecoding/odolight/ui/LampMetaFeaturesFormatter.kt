@@ -131,6 +131,9 @@ object LampMetaFeaturesFormatter {
         // User-assigned location label if distinct from locale
         addUnique(lamp.location)
 
+        // Lamp firmware version from CFS report
+        cfsMeta?.firmwareVersionLabel?.let { addUnique("FW $it") }
+
         // Fallback when a lamp has no declared hardware metadata yet
         if (features.isEmpty()) {
             addUnique(lamp.hardwareSummary)

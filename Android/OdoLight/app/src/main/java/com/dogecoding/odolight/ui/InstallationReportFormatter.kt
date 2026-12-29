@@ -57,7 +57,9 @@ internal object InstallationReportFormatter {
     fun formatMetaLine(report: CapturedInstallationReport): String = buildString {
         val meta = report.metadata
         if (meta != null) {
-            append("ID ${meta.installationIdHex} • Format ${InstallationRecordFormats.formatHex(meta.recordFormat)}")
+            append("ID ${meta.installationIdHex}")
+            meta.firmwareVersionLabel?.let { append(" • FW $it") }
+            append(" • Format ${InstallationRecordFormats.formatHex(meta.recordFormat)}")
         } else {
             append("Raw report packet")
         }
@@ -71,7 +73,9 @@ internal object InstallationReportFormatter {
 
         if (base != null) {
             append("Up ${formatDurationSeconds(base.upTimeSeconds)} • ${base.bootCounter} boots")
-            report.header?.let { append(" • v${it.version}") }
+            val versionTag = report.metadata?.firmwareVersionLabel?.let { "FW $it" }
+                ?: report.header?.let { "v${it.version}" }
+            versionTag?.let { append(" • $it") }
             if (base.startDate.year > 0) {
                 append("\nStart: ${base.startDate.toIsoString()}")
             }

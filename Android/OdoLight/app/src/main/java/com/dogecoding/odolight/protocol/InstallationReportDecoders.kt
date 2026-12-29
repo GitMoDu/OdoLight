@@ -4,6 +4,7 @@ import com.dogecoding.android_embedded.inertia.components.compact_field_stream.C
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CfsNumeric
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamEncoder
+import com.dogecoding.android_embedded.inertia.components.compact_field_stream.documents.CfsErrorReport
 import com.dogecoding.android_embedded.inertia.components.date_time.TextDate
 import com.dogecoding.android_embedded.inertia.components.odometry.OdometryBase
 
@@ -195,6 +196,7 @@ object OdoLightCfsReportEncoder {
         schemaVersion: Int = InstallationReportMetadata.DEFAULT_SCHEMA_VERSION,
         installationId: Long?,
         installationName: String?,
+        firmwareVersion: CfsErrorReport.FirmwareVersion? = CfsErrorReport.FirmwareVersion(1uL, 0uL, 0uL),
         bootCounter: ULong,
         upTimeSeconds: ULong,
         startDate: TextDate? = null,
@@ -230,6 +232,15 @@ object OdoLightCfsReportEncoder {
             encoder.writeText(installationName)
         }
         encoder.endStructure()
+
+        // 2b. Firmware Version Structure (`Firmware { VersionMajor, VersionMinor, VersionPatch }`)
+        if (firmwareVersion != null && !firmwareVersion.isEmpty) {
+            encoder.beginStructure(CfsConcept.FIRMWARE)
+            encoder.writeUnsigned(CfsNumeric.VERSION_MAJOR, firmwareVersion.major)
+            encoder.writeUnsigned(CfsNumeric.VERSION_MINOR, firmwareVersion.minor)
+            encoder.writeUnsigned(CfsNumeric.VERSION_PATCH, firmwareVersion.patch)
+            encoder.endStructure()
+        }
 
         // 3. Compact 3-byte Hardware Descriptor + optional root Controller & Sensor Flags
         val packedHardware = HardwareDescriptorCodec.pack(
@@ -315,6 +326,7 @@ object OdoLightCfsReportDecoder {
         val instStruct = doc.findRootStructure(CfsConcept.INSTALLATION)
             ?: doc.findRootStructure(CfsConcept.DEVICE)
             ?: idStruct
+        val firmwareStruct = doc.findRootStructure(CfsConcept.FIRMWARE)
         val hwStruct = doc.findRootStructure(CfsConcept.HARDWARE)
         val controllerStruct = doc.findRootStructure(CfsConcept.CONTROLLER)
         val sensorStruct = doc.findRootStructure(CfsConcept.SENSOR)
@@ -336,6 +348,13 @@ object OdoLightCfsReportDecoder {
         val nameVal = instStruct?.findFirstText()?.text
             ?: doc.children.filterIsInstance<CompactFieldStreamDocument.CfsNode.Text>().firstOrNull()?.text
 
+        val firmwareVal = firmwareStruct?.let { node ->
+            val major = node.findFirstNumeric(CfsNumeric.VERSION_MAJOR)?.asUnsigned() ?: 0uL
+            val minor = node.findFirstNumeric(CfsNumeric.VERSION_MINOR)?.asUnsigned() ?: 0uL
+            val patch = node.findFirstNumeric(CfsNumeric.VERSION_PATCH)?.asUnsigned() ?: 0uL
+            CfsErrorReport.FirmwareVersion(major, minor, patch).takeIf { !it.isEmpty }
+        }
+
         val decodedHw = hwStruct?.findFirstBytes()?.data?.let { HardwareDescriptorCodec.unpack(it) }
         val controlFlagsVal = controllerStruct?.findFirstNumeric(CfsNumeric.FLAGS)?.asUnsigned()?.toLong()
             ?: ControlFlag.NONE
@@ -355,6 +374,7 @@ object OdoLightCfsReportDecoder {
             schemaVersion = schemaVer,
             installationId = idVal?.toLong(),
             installationName = nameVal,
+            firmwareVersion = firmwareVal,
             recordFormat = InstallationRecordFormats.CFS_DOCUMENT_V1,
             fixture = fixtureVal,
             dimmable = decodedHw?.dimmable ?: false,
