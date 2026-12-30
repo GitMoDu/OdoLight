@@ -3,7 +3,7 @@
     <string name="camera_permission_title">Camera permission required</string>
     <string name="camera_permission_rationale">OdoLight needs camera access at 60 fps to read optical odometry pulses emitted by your lamps on startup.</string>
     <string name="camera_permission_grant">Grant camera access</string>
-    <string name="cd_lamp_locale">Locale</string>
+    <string name="cd_lamp_place">Place</string>
     <string name="cd_lamp_fixture">Fixture</string>
     <string name="cd_change_lamp_photo">Change lamp photo</string>
     <string name="badge_demo">DEMO</string>

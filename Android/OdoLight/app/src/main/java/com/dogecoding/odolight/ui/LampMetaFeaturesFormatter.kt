@@ -23,7 +23,7 @@ data class LampHeroMetadata(
 )
 
 /**
- * Resolves a lamp's effective locale, fixture, layout, and declared meta-features
+ * Resolves a lamp's effective place, fixture, layout, and declared meta-features
  * (combining persisted [LampEntity] fields with decoded CFS report metadata when available)
  * and formats the features into clean, single-line rotating subtitle pages.
  */
@@ -120,7 +120,7 @@ object LampMetaFeaturesFormatter {
             addUnique(ControlFlag.formatMask(cfsMeta.controlFlags))
         }
 
-        // Declared physical fixture & locale descriptors
+        // Declared physical fixture & place descriptors
         if (effectiveFixture != LampFixtureEnum.UNKNOWN) {
             addUnique(effectiveFixture.displayName)
         }
@@ -128,7 +128,7 @@ object LampMetaFeaturesFormatter {
             addUnique(effectivePlace.displayName)
         }
 
-        // User-assigned location label if distinct from locale
+        // User-assigned location label if distinct from place
         addUnique(lamp.location)
 
         // Lamp firmware version from CFS report

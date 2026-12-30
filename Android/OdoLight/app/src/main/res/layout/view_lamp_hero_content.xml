@@ -29,9 +29,9 @@
         app:layout_constraintHeight_percent="0.52"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <!-- Top-left: colored locale icon badge -->
+    <!-- Top-left: colored place icon badge -->
     <FrameLayout
-        android:id="@+id/frame_locale_badge"
+        android:id="@+id/frame_place_badge"
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:layout_marginStart="14dp"
@@ -42,15 +42,15 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageView
-            android:id="@+id/iv_locale_icon"
+            android:id="@+id/iv_place_icon"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="@string/cd_lamp_locale"
+            android:contentDescription="@string/cd_lamp_place"
             android:scaleType="fitCenter"
             tools:src="@drawable/ic_layer_place_living_room" />
     </FrameLayout>
 
-    <!-- Directly below locale icon: white fixture icon badge -->
+    <!-- Directly below place icon: white fixture icon badge -->
     <FrameLayout
         android:id="@+id/frame_fixture_badge"
         android:layout_width="44dp"
@@ -60,7 +60,7 @@
         android:background="@drawable/bg_glass_icon_badge"
         android:padding="8dp"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/frame_locale_badge"
+        app:layout_constraintTop_toBottomOf="@id/frame_place_badge"
         app:layout_goneMarginTop="14dp">
 
         <ImageView
@@ -69,7 +69,7 @@
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_lamp_fixture"
             android:scaleType="fitCenter"
-            tools:src="@drawable/ic_layer_fixture_shelf_strip_light" />
+            tools:src="@drawable/ic_layer_fixture_led_strip" />
     </FrameLayout>
 
     <!-- Top-right: strip layout pill -->
@@ -89,7 +89,7 @@
         app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="1.0"
-        app:layout_constraintStart_toEndOf="@id/frame_locale_badge"
+        app:layout_constraintStart_toEndOf="@id/frame_place_badge"
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageView

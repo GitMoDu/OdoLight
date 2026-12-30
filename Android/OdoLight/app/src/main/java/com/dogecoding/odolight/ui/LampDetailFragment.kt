@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import android.content.res.ColorStateList
@@ -356,13 +357,63 @@ class LampDetailFragment : Fragment() {
                 binding.containerInstallationProfile,
                 false,
             )
-            rowBinding.ivSpecIcon.setImageResource(resolveMetricIconRes(spec.icon))
+            bindSpecRowIcon(rowBinding.ivSpecIcon, spec)
             rowBinding.tvSpecLabel.text = spec.label
             rowBinding.tvSpecValue.text = spec.value
             rowBinding.dividerSpecRow.visibility =
                 if (idx == reportUi.installationProfile.lastIndex) View.GONE else View.VISIBLE
             binding.containerInstallationProfile.addView(rowBinding.root)
         }
+    }
+
+    private fun bindSpecRowIcon(iconView: ImageView, spec: SpecRowUi) {
+        val ctx = requireContext()
+        val mutedTint = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.text_muted))
+
+        when (val badge = spec.badge) {
+            is SpecRowBadge.Place -> {
+                val resId = DynamicLampIconBuilder.getPlaceDrawableResId(ctx, badge.placeContext)
+                val bitmap = if (resId != 0) {
+                    DynamicLampIconBuilder.loadCenteredBadgeBitmap(ctx, resId, forceWhite = false)
+                } else {
+                    null
+                }
+                if (bitmap != null) {
+                    ImageViewCompat.setImageTintList(iconView, null)
+                    iconView.clearColorFilter()
+                    iconView.setImageBitmap(bitmap)
+                    return
+                }
+            }
+
+            is SpecRowBadge.Fixture -> {
+                val resId = DynamicLampIconBuilder.getFixtureDrawableResId(ctx, badge.fixture)
+                val bitmap = if (resId != 0) {
+                    DynamicLampIconBuilder.loadCenteredBadgeBitmap(ctx, resId, forceWhite = true)
+                } else {
+                    null
+                }
+                if (bitmap != null) {
+                    ImageViewCompat.setImageTintList(iconView, mutedTint)
+                    iconView.setImageBitmap(bitmap)
+                    return
+                }
+            }
+
+            is SpecRowBadge.Layout -> {
+                val resId = DynamicLampIconBuilder.getStripLayoutDrawableResId(badge.layout)
+                if (resId != 0) {
+                    ImageViewCompat.setImageTintList(iconView, mutedTint)
+                    iconView.setImageResource(resId)
+                    return
+                }
+            }
+
+            null -> Unit
+        }
+
+        ImageViewCompat.setImageTintList(iconView, mutedTint)
+        iconView.setImageResource(resolveMetricIconRes(spec.icon))
     }
 
     private fun updateRawCfsExpansionUi() {

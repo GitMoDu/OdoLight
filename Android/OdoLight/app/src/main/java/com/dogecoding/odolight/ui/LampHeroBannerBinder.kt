@@ -42,7 +42,7 @@ object LampHeroBannerBinder {
             scope = scope,
         )
 
-        // 2. Top-left: colored locale icon
+        // 2. Top-left: colored place icon
         val placeResId = DynamicLampIconBuilder.getPlaceDrawableResId(context, heroMeta.placeContext)
         val placeBitmap = if (placeResId != 0) {
             DynamicLampIconBuilder.loadCenteredBadgeBitmap(context, placeResId, forceWhite = false)
@@ -50,15 +50,15 @@ object LampHeroBannerBinder {
             null
         }
         if (placeBitmap != null) {
-            binding.frameLocaleBadge.visibility = View.VISIBLE
-            binding.ivLocaleIcon.clearColorFilter()
-            binding.ivLocaleIcon.setImageBitmap(placeBitmap)
-            binding.ivLocaleIcon.contentDescription = heroMeta.placeContext.displayName
+            binding.framePlaceBadge.visibility = View.VISIBLE
+            binding.ivPlaceIcon.clearColorFilter()
+            binding.ivPlaceIcon.setImageBitmap(placeBitmap)
+            binding.ivPlaceIcon.contentDescription = heroMeta.placeContext.displayName
         } else {
-            binding.frameLocaleBadge.visibility = View.GONE
+            binding.framePlaceBadge.visibility = View.GONE
         }
 
-        // 3. Directly below locale icon: white fixture icon
+        // 3. Directly below place icon: white fixture icon
         val fixtureResId = DynamicLampIconBuilder.getFixtureDrawableResId(context, heroMeta.fixture)
         val fixtureBitmap = if (fixtureResId != 0) {
             DynamicLampIconBuilder.loadCenteredBadgeBitmap(context, fixtureResId, forceWhite = true)

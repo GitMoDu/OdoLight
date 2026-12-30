@@ -19,7 +19,7 @@ import java.util.Locale
 
 /**
  * Generates dynamic multi-layer composite icons for OdoLight lamps and provides tightly cropped,
- * optically centered standalone badge icons for locale, fixture, and strip layout indicators.
+ * optically centered standalone badge icons for place, fixture, and strip layout indicators.
  */
 object DynamicLampIconBuilder {
 

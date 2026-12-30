@@ -61,10 +61,17 @@ data class CommonOdometryUi(
     val opaqueFallbackText: String? = null,
 )
 
+sealed interface SpecRowBadge {
+    data class Place(val placeContext: PlaceContextEnum) : SpecRowBadge
+    data class Fixture(val fixture: LampFixtureEnum) : SpecRowBadge
+    data class Layout(val layout: LampLayoutEnum) : SpecRowBadge
+}
+
 data class SpecRowUi(
     val label: String,
     val value: String,
     val icon: MetricIcon = MetricIcon.HARDWARE,
+    val badge: SpecRowBadge? = null,
 )
 
 data class SpecificMetricItemUi(
@@ -96,7 +103,7 @@ data class LampDetailReportUi(
 /**
  * Parses a [LampDetail] and its latest self-describing CFS document into structured UI models:
  * - Common Odometry KPIs (uptime, boots, start date, average per boot / capture count)
- * - Installation Profile (identity, locale, fixture, layout, color, sensor, power, control mode)
+ * - Installation Profile (identity, place, fixture, layout, color, sensor, power, control mode)
  * - Installation-Specific Metrics (all additional CFS structures & telemetry beyond common fields)
  */
 object LampReportUiParser {
@@ -281,7 +288,12 @@ object LampReportUiParser {
         val rows = mutableListOf<SpecRowUi>()
 
         if (effectivePlace != PlaceContextEnum.UNKNOWN) {
-            rows += SpecRowUi("Locale", effectivePlace.displayName, MetricIcon.ENVIRONMENT)
+            rows += SpecRowUi(
+                label = "Place",
+                value = effectivePlace.displayName,
+                icon = MetricIcon.ENVIRONMENT,
+                badge = SpecRowBadge.Place(effectivePlace),
+            )
         }
         if (lamp.location.isNotBlank() &&
             !lamp.location.equals(effectivePlace.displayName, ignoreCase = true)
@@ -289,10 +301,20 @@ object LampReportUiParser {
             rows += SpecRowUi("Location", lamp.location, MetricIcon.ENVIRONMENT)
         }
         if (effectiveFixture != LampFixtureEnum.UNKNOWN) {
-            rows += SpecRowUi("Fixture", effectiveFixture.displayName, MetricIcon.LIGHT)
+            rows += SpecRowUi(
+                label = "Fixture",
+                value = effectiveFixture.displayName,
+                icon = MetricIcon.LIGHT,
+                badge = SpecRowBadge.Fixture(effectiveFixture),
+            )
         }
         if (effectiveLayout != LampLayoutEnum.UNKNOWN) {
-            rows += SpecRowUi("Layout", effectiveLayout.displayName, MetricIcon.LIGHT)
+            rows += SpecRowUi(
+                label = "Layout",
+                value = effectiveLayout.displayName,
+                icon = MetricIcon.LIGHT,
+                badge = SpecRowBadge.Layout(effectiveLayout),
+            )
         }
         if (cfsMeta != null) {
             if (cfsMeta.colorCapability != ColorCapabilityEnum.UNKNOWN) {
@@ -325,7 +347,13 @@ object LampReportUiParser {
         cfsMeta?.firmwareVersionLabel?.let { fwLabel ->
             rows += SpecRowUi("Firmware", fwLabel, MetricIcon.HARDWARE)
         }
-        rows += SpecRowUi("Optical Scan", lamp.resolvedBlobLayout().displayName, MetricIcon.COMMS)
+        val opticalProfile = lamp.resolvedOpticalProfile()
+        val opticalScanValue = if (opticalProfile != null) {
+            "${lamp.resolvedBlobLayout().displayName} · ${opticalProfile.label}"
+        } else {
+            lamp.resolvedBlobLayout().displayName
+        }
+        rows += SpecRowUi("Optical Scan", opticalScanValue, MetricIcon.COMMS)
 
         if (cfsDoc != null) {
             val formatHex = InstallationRecordFormats.formatHex(

@@ -46,7 +46,8 @@ class LampReportUiParserTest {
         // Common Installation Profile
         val profileMap = ui.installationProfile.associate { it.label to it.value }
         val profileIcons = ui.installationProfile.associate { it.label to it.icon }
-        assertThat(profileMap["Locale"]).isEqualTo("Living Room")
+        val profileBadges = ui.installationProfile.associate { it.label to it.badge }
+        assertThat(profileMap["Place"]).isEqualTo("Living Room")
         assertThat(profileMap["Fixture"]).isEqualTo("LED Strip")
         assertThat(profileMap["Layout"]).isEqualTo("Single")
         assertThat(profileMap["Color"]).isEqualTo("RGBW")
@@ -54,6 +55,9 @@ class LampReportUiParserTest {
         assertThat(profileMap["Sensors"]).isEqualTo("Motion")
         assertThat(profileMap["Control"]).isEqualTo("Manual, Automatic")
         assertThat(profileMap["Firmware"]).isEqualTo("v1.0.0")
+        assertThat(profileBadges["Place"]).isEqualTo(SpecRowBadge.Place(PlaceContextEnum.LIVING_ROOM))
+        assertThat(profileBadges["Fixture"]).isEqualTo(SpecRowBadge.Fixture(LampFixtureEnum.LED_STRIP))
+        assertThat(profileBadges["Layout"]).isEqualTo(SpecRowBadge.Layout(LampLayoutEnum.SINGLE))
         assertThat(profileIcons["Color"]).isEqualTo(MetricIcon.COLOR)
         assertThat(profileIcons["Sensors"]).isEqualTo(MetricIcon.SENSOR)
         assertThat(profileIcons["Control"]).isEqualTo(MetricIcon.CONTROL)
