@@ -17,6 +17,7 @@ public:
 	{
 		PressedTimestamp = 0;
 		LastPressed = false;
+		LastLong = false;
 		HasShortEvent = false;
 		HasLongEvent = false;
 	}

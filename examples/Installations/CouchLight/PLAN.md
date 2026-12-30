@@ -1,40 +1,37 @@
-# CouchLight plan
+# CouchLight migration status
 
-This plan is specific to the CouchLight installation. The OdoLight library and other examples have their own plans; coordinate dependencies without treating their work as part of this plan.
+CouchLight now uses the current OdoLight report and optical-output interfaces, Inertia odometry management, and Inertia's Maple internal-flash journal. No external storage backend is used. Four 1 KiB flash pages and a 96-byte versioned-record envelope are reserved; changing that geometry after deployment requires an application-managed reset.
 
-## Baseline and design
+## Implemented
 
-- [ ] Review CouchLight's current two-strip rendering, touch controls, odometry definitions, configuration, and available tests.
-- [ ] Define the intended odometry metrics, optical-output behavior and user interface, and fireplace effect before implementation. Identify dependencies on shared components and track those separately.
-- [ ] Record the current CouchLight build and test baseline and the hardware needed for validation.
+- Tracks button presses and time spent in Off, ColoredDim, ColoredBright, WhiteLighting, and Fireplace.
+- Saves versioned odometry through Inertia's Maple `InternalFlash` `FlashJournal`; reports reject unavailable flash and journal/codec failures rather than initializing a replacement record.
+- At boot, waits for the first odometry save and enters normal lighting operation. Holding the button continuously for 6 seconds starts a locator plus six OdoLight installation-report transmissions on the bottom strip. Reporting can be interrupted with a new touch.
+- Repeats boot/clock/storage/odometry/optical errors on the onboard LED and stops normal operation.
+- Preserves the existing dim, bright, and white modes; adds an integer-only animated fireplace mode. A short touch cycles the modes; a long touch turns both strips off.
+- Updates the Mermaid state-machine source and CouchLight README.
 
-## Odometry revamp
+The old CouchLight implementation did not have persistent odometry, so there is no prior CouchLight record to migrate. The configured start date only seeds a new record.
 
-- [ ] Review the existing button-count and per-mode duration metrics in `Model.h`, and decide what CouchLight should measure and persist, including time spent in fireplace mode.
-- [ ] Design accounting, storage, timing accuracy, error reporting, and record versioning and migration as appropriate for the installation. Preserve existing data where applicable and surface failures rather than silently resetting it.
-- [ ] Implement and test accounting, persistence, rollover, recovery, serialization, and compatibility as applicable. Validate timing and persistence on the CouchLight hardware.
+## Timekeeping
 
-## Optical-output state and UI
+- Odometry and idle timeouts use Inertia's Maple RTC with the in-situ calibration candidate of -15097500 ppb. Optical output and button timing retain Arduino's microsecond clock.
+- [ ] Verify the applied calibration over a longer hardware measurement; RTC accuracy can vary with conditions.
 
-- [ ] Define how the touch interface enters and exits optical output, what feedback it provides, and how completion, cancellation, and errors return the lamp to normal operation.
-- [ ] Decide how the two strips participate, how odometry is captured, and how optical output interacts with lighting and accounting. Reuse shared optical facilities where appropriate.
-- [ ] Implement the CouchLight state and its user interface. Verify transitions and failure paths, then test repeated captures with a compatible receiver on the installation.
+## Before final deploy
 
-## Fireplace mode
+- [x] Disable `COUCHLIGHT_TUNING` in `CouchLight.ino` to restore daily odometry saves.
+- [x] Upload the deployment build after a recent tuning-mode save to minimize unsaved odometry loss.
 
-- [ ] Define the effect, brightness and color limits, behavior across both strips, control sequence, and transitions to and from other modes.
-- [ ] Implement the mode in CouchLight's state controller and strip rendering, including its odometry accounting, while preserving the intended existing touch and off behavior.
-- [ ] Test mode selection, transitions, off behavior, timing and resource limits, and appearance on the actual strips.
+## Remaining verification
 
-## State-machine diagrams and documentation
+- [x] Build for Maple Mini with Roger's core; the image leaves the 4 KiB flash reservation free.
+- [x] On hardware, boot with the journal available, scan the onboard LED boot error report, and confirm the lamp responds.
+- [x] On hardware, recover and read odometry after an upload.
+- [ ] On hardware, verify counter/duration accuracy over a longer interval, recovery after a periodic save, and all six report transmissions.
+- [x] On hardware, verify all touch transitions; fireplace effect accepted for this deployment.
+- [x] Regenerate `Media/StateDiagram.svg` from `Media/StateMachine.txt`.
 
-- [ ] Inventory all CouchLight state-machine diagrams and their source/rendered pairs, including `Media/StateMachine.txt` and `Media/StateDiagram.svg`.
-- [ ] Update all applicable CouchLight diagrams to reflect the implemented controls, optical-output state, fireplace mode, and transitions; regenerate rendered assets and check them against the code.
-- [ ] Update the CouchLight README and other affected CouchLight documentation for controls, configuration, odometry, optical output, compatibility, build instructions, and hardware checks. Distinguish implemented features from planned behavior.
+## Next deployment
 
-## Completion criteria
-
-- [ ] The CouchLight scope decisions and any deferred work are documented.
-- [ ] Relevant CouchLight builds and automated tests pass, with any environment blockers recorded.
-- [ ] Hardware checks cover odometry timing and persistence, optical capture and recovery, and fireplace transitions on both strips; results and limitations are documented.
-- [ ] CouchLight diagrams and documentation match the implemented behavior.
+- [ ] Improve the fireplace effect; details to be determined.

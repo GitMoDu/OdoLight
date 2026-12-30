@@ -6,12 +6,30 @@
 
 namespace CouchLight
 {
-	enum class LightStateEnum
+	enum class LampStateEnum : uint8_t
+	{
+		Boot,
+		BootError,
+		Running
+	};
+
+	namespace BootError
+	{
+		static constexpr uint16_t None = 0;
+		static constexpr uint16_t StripSetupFailed = 1;
+		static constexpr uint16_t EngineSetupFailed = 2;
+		static constexpr uint16_t StorageInitFailed = 3;
+		static constexpr uint16_t OdometryFailed = 4;
+		static constexpr uint16_t ClockFailed = 5;
+	}
+
+	enum class LightStateEnum : uint8_t
 	{
 		Off,
 		ColoredDim,
 		ColoredBright,
 		WhiteLighting,
+		Fireplace,
 		EnumCount
 	};
 
@@ -22,19 +40,29 @@ namespace CouchLight
 		Inertia::Components::Odometry::duration_seconds_t ColoredDimSeconds;
 		Inertia::Components::Odometry::duration_seconds_t ColoredBrightSeconds;
 		Inertia::Components::Odometry::duration_seconds_t WhiteLightingSeconds;
+		Inertia::Components::Odometry::duration_seconds_t FireplaceSeconds;
 	};
 
-	using OdometryCodec = Inertia::Components::Odometry::Codec::StorageCodec<OdometryMetrics>;
+	using OdometryCodec = Inertia::Components::Odometry::Codec::StorageCodec<OdometryMetrics, 1>;
+
+	namespace IdleRevert
+	{
+		// All timeouts count from the last button press.
+		static constexpr uint32_t WhiteTimeoutMillis = 2UL * 60 * 60 * 1000;
+		static constexpr uint32_t DimTimeoutMillis = 8UL * 60 * 60 * 1000;
+		static constexpr uint32_t OffTimeoutMillis = 24UL * 60 * 60 * 1000;
+	}
 
 	namespace ButtonUi
 	{
 		static constexpr uint32_t LongPressThresholdMicros = 1000000;
-		static constexpr uint32_t ShortPressThresholdMicros = 5000;
+		static constexpr uint32_t ShortPressThresholdMicros = 10000;
+		static constexpr uint32_t OdometryReportHoldThresholdMicros = 6000000;
 	}
 
 	namespace AnimationHueRotate
 	{
-		static constexpr uint32_t Duration = 1000000 * 35;
+		static constexpr uint32_t Duration = 1000000 * 27;
 		static constexpr IntegerSignal::Trigonometry::angle_t HueShiftRange = IntegerSignal::Trigonometry::GetAngle(190);
 	}
 
@@ -42,8 +70,9 @@ namespace CouchLight
 	{
 		static constexpr uint32_t Duration = 1000000 * 1;
 
-		static constexpr IntegerRay::component_t SaturationValue = (uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * 10) / 10;
-		static constexpr IntegerRay::component_t BrightnessValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX / 64;
+		static constexpr IntegerRay::component_t SaturationValue = (uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * 94) / 100;
+		// Oklch lightness, roughly the cube root of linear output.
+		static constexpr IntegerRay::component_t BrightnessValue = (uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * 20) / 100;
 	}
 
 	namespace AnimationToColoredBright
@@ -51,27 +80,35 @@ namespace CouchLight
 		static constexpr uint32_t Duration = 1000000 * 1;
 
 		static constexpr IntegerRay::component_t SaturationValue = (uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * 9) / 10;
-		static constexpr IntegerRay::component_t BrightnessValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX / 8;
+		// Oklch lightness, roughly the cube root of linear output.
+		static constexpr IntegerRay::component_t BrightnessValue = (uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * 40) / 100;
+	}
+
+	namespace AnimationToFireplace
+	{
+		static constexpr uint32_t Duration = 1000000 * 2;
+		static constexpr IntegerRay::component_t SaturationValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX;
+		static constexpr IntegerRay::component_t BrightnessValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX / 5;
+		static constexpr uint32_t FlickerPeriodMicros = 1200000;
+		static constexpr uint32_t VerticalLayerPhaseOffsetMicros = FlickerPeriodMicros / 4;
+		static constexpr IntegerSignal::Trigonometry::angle_t HueRange = IntegerSignal::Trigonometry::GetAngle(36);
 	}
 
 	namespace AnimationToWhiteLighting
 	{
 		static constexpr uint32_t Duration = 1000000 * 2;
 
-		// Hue is set to a warm color for white lighting.
-		static constexpr IntegerSignal::Trigonometry::angle_t Hue = IntegerSignal::Trigonometry::GetAngle(6);
-
-		// Saturation biases light towards color hue.
-		static constexpr IntegerRay::component_t SaturationValue = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(65, 100);
-
+		// Hue is warm, saturation biases light towards it.
 		// Brightness is limited due to power supply and heat dissipation constraints of the LED strips.
-		static constexpr IntegerRay::component_t BrightnessValue = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(50, 100);
+		static const IntegerRay::color_t TopColorValue = IntegerSignal::RgbFraction16::ColorHsv(
+			IntegerSignal::Trigonometry::GetAngle(16),
+			IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(90, 100),
+			IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(80, 100));
 
-		static IntegerRay::color_t ColorValue = IntegerSignal::RgbFraction16::ColorHsv(
-			Hue,
-			SaturationValue,
-			BrightnessValue
-		);
+		static const IntegerRay::color_t BottomColorValue = IntegerSignal::RgbFraction16::ColorHsv(
+			IntegerSignal::Trigonometry::GetAngle(18),
+			IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(90, 100),
+			IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(40, 100));
 	};
 
 
@@ -86,9 +123,6 @@ namespace CouchLight
 	{
 		static constexpr uint32_t Duration = 1000000 * 3;
 		static constexpr uint32_t OffDuration = 500000;
-
-		static constexpr IntegerRay::component_t SaturationValue = AnimationToColoredDim::SaturationValue;
-		static constexpr IntegerRay::component_t BrightnessValue = 0;
 	};
 }
 #endif

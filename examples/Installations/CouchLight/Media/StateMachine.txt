@@ -1,12 +1,31 @@
 stateDiagram-v2
-	[*] --> Off
+	[*] --> Boot
+	Boot --> Boot: Wait for initial odometry save
+	Boot --> Off: Initial odometry save complete
+	Boot --> BootError: Boot, storage, or odometry failure
+	BootError --> BootError: Repeat onboard LED error report until reset
 
 	Off --> ColoredDim: short touch
 	ColoredDim --> ColoredBright: short touch
-	ColoredBright --> WhiteLighting: short touch
+	ColoredBright --> Fireplace: short touch
+	Fireplace --> WhiteLighting: short touch
 	WhiteLighting --> ColoredDim: short touch
+	ColoredDim --> Off: 1-second hold
+	ColoredBright --> Off: 1-second hold
+	Fireplace --> Off: 1-second hold
+	WhiteLighting --> Off: 1-second hold
+	ColoredBright --> ColoredDim: 8 hours without a press
+	Fireplace --> ColoredDim: 8 hours without a press
+	WhiteLighting --> ColoredBright: 2 hours without a press
+	ColoredDim --> Off: 24 hours without a press
 
-	Off --> Off: long touch
-	ColoredDim --> Off: long touch
-	ColoredBright --> Off: long touch
-	WhiteLighting --> Off: long touch
+	Off --> OdometryOut: hold continues to 6 seconds
+
+	state OdometryOut {
+		[*] --> LocatingOdometry
+		LocatingOdometry --> SendingOdometry: Locator shown for 1500 ms
+	}
+
+	OdometryOut --> Off: all 6 transmissions sent
+	OdometryOut --> Off: 1-second hold
+	OdometryOut --> ColoredDim: short touch
