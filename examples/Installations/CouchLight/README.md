@@ -19,6 +19,8 @@ The schematic may not reflect the current strip assignments; use `Device.h` for 
 
 [State machine source](Media/StateMachine.txt)
 
+![State machine diagram](Media/StateDiagram.svg)
+
 At startup, CouchLight waits for the initial odometry save, then enters normal lighting operation without an optical report. Hold the touch button continuously for 6 seconds to start odometry output: the 1-second hold first turns the light off, then the bottom strip shows an eight-lane locator and sends the same odometry snapshot six times. The light remains off after transmission. A new short touch interrupts reporting and starts Colored dim; a 1-second hold interrupts reporting and leaves the light off. A boot, clock, storage, odometry, or optical-output failure stops normal operation and repeatedly sends an error report on the onboard LED until reset.
 
 A short touch cycles through **Colored dim → Colored bright → Fireplace → White lighting → Colored dim**. A long touch turns both strips off; a short touch from off starts Colored dim. Fireplace is an integer-only animated flame (`FireplaceFlame.h`) seen by both strips: a centred bed covering about 80% of the bottom strip, tongues reaching the middle 30% of the top one a moment later, and rising sparks. Both strips are assumed to start at the same end. Tune it in `FireplaceTuning.h`; a `COUCHLIGHT_TUNING` build also accepts `name value` (or `?` to list) from the Serial Monitor at 115200 baud. Copy the values you like back into the header.
