@@ -6,6 +6,7 @@ import com.dogecoding.odolight.data.db.LampEntity
 import com.dogecoding.odolight.data.db.OdoLightDao
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
 import com.dogecoding.odolight.protocol.CapturedInstallationReport
+import com.dogecoding.odolight.protocol.CfsErrorReportFormatter
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationReportCodec
 import com.dogecoding.odolight.protocol.LampFixtureEnum
@@ -26,6 +27,7 @@ data class LampSummary(
     val lamp: LampEntity,
     val latestCapture: OdometryCaptureEntity?,
     val captureCount: Int,
+    val activeErrorCapture: OdometryCaptureEntity? = null,
 ) {
     val decodedLatestMetrics: DecodedInstallationMetrics?
         get() = latestCapture?.let {
@@ -37,7 +39,25 @@ data class LampDetail(
     val lamp: LampEntity,
     val captures: List<OdometryCaptureEntity>,
 ) {
-    val latestCapture: OdometryCaptureEntity? get() = captures.firstOrNull()
+    /** Latest non-error odometry capture so boot errors never clobber odometry or profile data. */
+    val latestCapture: OdometryCaptureEntity?
+        get() = captures.firstOrNull { !it.isErrorReport }
+
+    /**
+     * Most recent ErrorReport capture when it is at least as recent as the latest odometry capture.
+     * Automatically clears once a newer healthy odometry report is scanned.
+     */
+    val activeErrorCapture: OdometryCaptureEntity?
+        get() {
+            val latestError = captures.firstOrNull { it.isErrorReport } ?: return null
+            val latestOdo = latestCapture
+            return if (latestOdo == null || latestError.capturedAtEpochMs >= latestOdo.capturedAtEpochMs) {
+                latestError
+            } else {
+                null
+            }
+        }
+
     val decodedLatestMetrics: DecodedInstallationMetrics?
         get() = latestCapture?.let {
             InstallationReportCodec.decode(it.installationPayloadBytes())
@@ -61,10 +81,20 @@ class OdoLightRepository(
         val capturesByLamp = captures.groupBy { it.lampId }
         lamps.map { lamp ->
             val lampCaptures = capturesByLamp[lamp.id].orEmpty()
+            val latestOdo = lampCaptures.firstOrNull { !it.isErrorReport }
+            val latestError = lampCaptures.firstOrNull { it.isErrorReport }
+            val activeError = if (latestError != null &&
+                (latestOdo == null || latestError.capturedAtEpochMs >= latestOdo.capturedAtEpochMs)
+            ) {
+                latestError
+            } else {
+                null
+            }
             LampSummary(
                 lamp = lamp,
-                latestCapture = lampCaptures.firstOrNull(),
+                latestCapture = latestOdo,
                 captureCount = lampCaptures.size,
+                activeErrorCapture = activeError,
             )
         }
     }
@@ -297,21 +327,29 @@ class OdoLightRepository(
     enum class LampMatchKind {
         MATCHED_EXISTING,
         CREATED_NEW,
+        /** ErrorReport whose deviceId is absent or does not match any active lamp (shown without saving). */
+        UNMATCHED_DIAGNOSTIC,
     }
 
     data class ResolvedOpticalCapture(
-        val lamp: LampEntity,
-        val capture: OdometryCaptureEntity,
+        val lamp: LampEntity?,
+        val capture: OdometryCaptureEntity?,
         val matchKind: LampMatchKind,
     )
 
     /**
      * Resolves the transmitting lamp strictly by `OpticalOutput`'s `installationId`.
      *
-     * - Existing active lamp with the same `installationId` -> appends the capture ([LampMatchKind.MATCHED_EXISTING]).
-     * - Unseen (or previously removed) `installationId` -> creates/revives a lamp keyed deterministically
-     *   by `"0x%08X"` so multi-device cloud sync converges on the same `Lamps/<id>.zip` package, and
-     *   signals [LampMatchKind.CREATED_NEW] so the scanner can present the "New lamp found!" icon prompt.
+     * - For Inertia CFS `ErrorReport` packets:
+     *   - Existing active lamp matching `deviceId` -> appends the error capture without
+     *     overwriting the lamp's hardware metadata or optical profile ([LampMatchKind.MATCHED_EXISTING]).
+     *   - Unknown or anonymous `deviceId` -> returns [LampMatchKind.UNMATCHED_DIAGNOSTIC] with
+     *     `lamp = null, capture = null` so the scanner displays the diagnostic without creating a ghost lamp.
+     * - For normal OdoLight odometry reports:
+     *   - Existing active lamp with the same `installationId` -> appends the capture ([LampMatchKind.MATCHED_EXISTING]).
+     *   - Unseen (or previously removed) `installationId` -> creates/revives a lamp keyed deterministically
+     *     by `"0x%08X"` so multi-device cloud sync converges on the same `Lamps/<id>.zip` package, and
+     *     signals [LampMatchKind.CREATED_NEW] so the scanner can present the "New lamp found!" icon prompt.
      */
     suspend fun resolveAndSaveOpticalCapture(
         report: CapturedInstallationReport,
@@ -319,6 +357,24 @@ class OdoLightRepository(
         val meta = report.metadata
         val now = System.currentTimeMillis()
         val instId = meta?.installationId
+
+        if (report.isErrorReport) {
+            val active = if (instId != null) dao.findActiveLampByInstallationId(instId) else null
+            if (active != null) {
+                val capture = saveOpticalCapture(active.id, report)
+                return ResolvedOpticalCapture(
+                    lamp = active,
+                    capture = capture,
+                    matchKind = LampMatchKind.MATCHED_EXISTING,
+                )
+            }
+            return ResolvedOpticalCapture(
+                lamp = null,
+                capture = null,
+                matchKind = LampMatchKind.UNMATCHED_DIAGNOSTIC,
+            )
+        }
+
         val instName = meta?.installationName?.trim().orEmpty()
 
         val observedProfileName = report.opticalProfile?.name
@@ -427,6 +483,7 @@ class OdoLightRepository(
         } else {
             report.capturedAtEpochMs
         }
+        val errorReport = report.errorReport
         val entity = OdometryCaptureEntity(
             id = UUID.randomUUID().toString(),
             lampId = lampId,
@@ -444,6 +501,8 @@ class OdoLightRepository(
             opticalInstallationId = meta?.installationId,
             opticalInstallationName = meta?.installationName?.takeIf { it.isNotBlank() },
             recordFormat = meta?.recordFormat ?: 0,
+            errorCode = errorReport?.errorInfo?.bootCode?.toInt() ?: 0,
+            errorLog = errorReport?.let { CfsErrorReportFormatter.formatCompactLog(it) },
         )
         dao.upsertCapture(entity)
         notifyLocalMutation()
@@ -523,6 +582,6 @@ class OdoLightRepository(
         private const val PREFS_NAME = "odolight_app_prefs"
         private const val KEY_DEMO_SEEDED = "demo_lamps_seeded_v1"
         private const val KEY_DEMO_SEED_VERSION = "demo_lamps_seed_version"
-        private const val CURRENT_DEMO_SEED_VERSION = 3
+        private const val CURRENT_DEMO_SEED_VERSION = 4
     }
 }

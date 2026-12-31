@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import java.util.Base64
 
 @Entity(
@@ -42,6 +43,10 @@ data class OdometryCaptureEntity(
     val errorCode: Int = 0,
     val errorLog: String? = null,
 ) {
+    /** True when this capture stores an Inertia CFS ErrorReport rather than an odometry report. */
+    val isErrorReport: Boolean
+        get() = recordFormat == InstallationRecordFormats.CFS_ERROR_REPORT_V1
+
     fun installationPayloadBytes(): ByteArray =
         if (installationPayloadBase64.isBlank()) {
             ByteArray(0)

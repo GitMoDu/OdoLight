@@ -58,19 +58,24 @@ data class CapturedInstallationReport(
     val header: VersionedRecordHeader? = null,
     val base: OdometryBase? = null,
     val cfsDocument: CompactFieldStreamDocument? = null,
+    val errorReport: CfsErrorReport? = null,
     val installationPayload: ByteArray = ByteArray(0),
-    val hasRecord: Boolean = base != null || installationPayload.isNotEmpty() || cfsDocument != null,
+    val hasRecord: Boolean = base != null || installationPayload.isNotEmpty() || cfsDocument != null || errorReport != null,
     val linkCrcValid: Boolean = true,
     val recordChecksumValid: Boolean = true,
     val capturedAtEpochMs: Long = System.currentTimeMillis(),
     val parseNote: String? = null,
     val opticalProfile: OpticalProfile? = null,
 ) {
+    /** True when this captured packet is an Inertia CFS v1 [CfsErrorReport] (`0x9284FC9C`). */
+    val isErrorReport: Boolean
+        get() = errorReport != null
+
     /**
      * True when the transport link check passed and either metadata decoded or a record/CFS document was present.
      */
     val isValidPacket: Boolean
-        get() = linkCrcValid && (metadata != null || cfsDocument != null) && (!hasRecord || recordChecksumValid)
+        get() = linkCrcValid && (metadata != null || cfsDocument != null || errorReport != null) && (!hasRecord || recordChecksumValid)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -80,6 +85,7 @@ data class CapturedInstallationReport(
             header == other.header &&
             base == other.base &&
             cfsDocument == other.cfsDocument &&
+            errorReport == other.errorReport &&
             installationPayload.contentEquals(other.installationPayload) &&
             hasRecord == other.hasRecord &&
             linkCrcValid == other.linkCrcValid &&
@@ -95,6 +101,7 @@ data class CapturedInstallationReport(
         result = 31 * result + (header?.hashCode() ?: 0)
         result = 31 * result + (base?.hashCode() ?: 0)
         result = 31 * result + (cfsDocument?.hashCode() ?: 0)
+        result = 31 * result + (errorReport?.hashCode() ?: 0)
         result = 31 * result + installationPayload.contentHashCode()
         result = 31 * result + hasRecord.hashCode()
         result = 31 * result + linkCrcValid.hashCode()
@@ -108,8 +115,9 @@ data class CapturedInstallationReport(
     companion object {
         /**
          * Transport-agnostic entry point: decodes raw report payload bytes into a
-         * [CapturedInstallationReport], attempting CFS v1 parsing first and preserving
-         * unknown payloads as opaque bytes.
+         * [CapturedInstallationReport], attempting CFS v1 parsing first (recognizing
+         * Inertia [CfsErrorReport] documents separately from OdoLight odometry reports)
+         * and preserving unknown payloads as opaque bytes.
          */
         fun fromPayloadBytes(
             payloadBytes: ByteArray,
@@ -120,6 +128,33 @@ data class CapturedInstallationReport(
         ): CapturedInstallationReport {
             val cfsDoc = OdoLightCfsReportDecoder.decode(payloadBytes)
             if (cfsDoc != null) {
+                val decodedError = CfsErrorReport.fromDocument(cfsDoc)
+                if (decodedError != null) {
+                    val errorMeta = InstallationReportMetadata(
+                        documentId = CfsErrorReport.DOCUMENT_ID.toLong(),
+                        schemaVersion = CfsErrorReport.SCHEMA_VERSION.toInt(),
+                        installationId = decodedError.deviceId?.toLong(),
+                        installationName = null,
+                        firmwareVersion = decodedError.firmwareVersion,
+                        recordFormat = InstallationRecordFormats.CFS_ERROR_REPORT_V1,
+                    )
+                    return CapturedInstallationReport(
+                        rawBytes = rawBytes,
+                        metadata = errorMeta,
+                        header = null,
+                        base = null,
+                        cfsDocument = cfsDoc,
+                        errorReport = decodedError,
+                        installationPayload = payloadBytes,
+                        hasRecord = true,
+                        linkCrcValid = linkCrcValid,
+                        recordChecksumValid = true,
+                        capturedAtEpochMs = capturedAtEpochMs,
+                        parseNote = null,
+                        opticalProfile = opticalProfile,
+                    )
+                }
+
                 val extractedMeta = OdoLightCfsReportDecoder.extractMetadata(cfsDoc)
                 val extractedBase = OdoLightCfsReportDecoder.extractBase(cfsDoc)
                 return CapturedInstallationReport(
@@ -128,6 +163,7 @@ data class CapturedInstallationReport(
                     header = null,
                     base = extractedBase,
                     cfsDocument = cfsDoc,
+                    errorReport = null,
                     installationPayload = payloadBytes,
                     hasRecord = true,
                     linkCrcValid = linkCrcValid,
@@ -144,6 +180,7 @@ data class CapturedInstallationReport(
                 header = null,
                 base = null,
                 cfsDocument = null,
+                errorReport = null,
                 installationPayload = payloadBytes,
                 hasRecord = payloadBytes.isNotEmpty(),
                 linkCrcValid = linkCrcValid,

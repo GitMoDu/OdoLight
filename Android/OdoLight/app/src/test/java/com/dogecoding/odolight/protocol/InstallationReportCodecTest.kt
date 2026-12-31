@@ -5,6 +5,8 @@ import com.dogecoding.android_embedded.inertia.components.compact_field_stream.C
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.documents.CfsErrorReport
 import com.dogecoding.android_embedded.inertia.components.date_time.TextDate
+import com.dogecoding.android_embedded.inertia.components.log.model.LogEntry
+import com.dogecoding.android_embedded.inertia.components.log.model.LogType
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.CapturedOpticalPacket
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProfile
 import com.dogecoding.android_embedded.inertia.components.smoke_signals.optical.protocol.OpticalProtocol
@@ -222,5 +224,88 @@ class InstallationReportCodecTest {
         assertEquals("2m 5s", formatDurationSeconds(125uL))
         assertEquals("1h 1m", formatDurationSeconds(3_660uL))
         assertEquals("2d 3h 4m", formatDurationSeconds(2uL * 86_400uL + 3uL * 3_600uL + 4uL * 60uL))
+    }
+
+    @Test
+    fun decodesCfsErrorReportSeparatelyFromOdometry() {
+        val logEntries = listOf(
+            LogEntry(
+                tag = 0x1A2B3C4Du,
+                instance = 0u,
+                type = LogType.Error,
+                code = 12u,
+                value = 3u,
+            ),
+            LogEntry(
+                tag = 0xCAFEBABEu,
+                instance = 1u,
+                type = LogType.Warning,
+                code = 7u,
+                value = 0u,
+            ),
+        )
+        val payload = CfsErrorReport.encode(
+            entries = logEntries,
+            deviceId = 0xDE000001u,
+            firmwareVersion = CfsErrorReport.FirmwareVersion(1uL, 2uL, 3uL),
+            errorInfo = CfsErrorReport.ErrorInfo.of(
+                boot = CfsErrorReport.BootError.STORAGE_INIT_FAILED,
+                reset = CfsErrorReport.ResetCause.BROWN_OUT,
+            ),
+        )
+
+        val report = CapturedInstallationReport.fromPayloadBytes(payload)
+        assertTrue(report.isValidPacket)
+        assertTrue(report.isErrorReport)
+        assertNull(report.base)
+        assertNotNull(report.errorReport)
+
+        val meta = report.metadata!!
+        assertEquals(InstallationRecordFormats.CFS_ERROR_REPORT_V1, meta.recordFormat)
+        assertEquals(0xDE000001L, meta.installationId)
+        assertNull(meta.installationName)
+        assertEquals("v1.2.3", meta.firmwareVersionLabel)
+
+        val decoded = InstallationReportCodec.decode(payload)
+        assertTrue(decoded is DecodedInstallationMetrics.CfsErrorReportMetrics)
+        val errorReport = (decoded as DecodedInstallationMetrics.CfsErrorReportMetrics).report
+        assertEquals(CfsErrorReport.BootError.STORAGE_INIT_FAILED, errorReport.errorInfo?.bootError)
+        assertEquals(CfsErrorReport.ResetCause.BROWN_OUT, errorReport.errorInfo?.resetCause)
+        assertEquals(2, errorReport.entries.size)
+
+        assertEquals("Storage init failed", CfsErrorReportFormatter.headline(errorReport))
+        assertEquals(
+            "Storage init failed • Reset: Brown-out • 2 log entries",
+            CfsErrorReportFormatter.formatOneLineSummary(errorReport),
+        )
+        assertEquals(
+            "[ERROR] [0x1A2B3C4D:0] Code(12) Val(3)",
+            CfsErrorReportFormatter.formatLogEntry(logEntries[0]),
+        )
+        val copyText = CfsErrorReportFormatter.formatCopyableDiagnostic(
+            report = errorReport,
+            lampName = "Demo Lamp",
+        )
+        assertTrue(copyText.contains("Lamp: Demo Lamp"))
+        assertTrue(copyText.contains("Device ID: 0xDE000001"))
+        assertTrue(copyText.contains("Boot Error: Storage init failed (#12)"))
+        assertTrue(copyText.contains("Reset Cause: Brown-out (#3)"))
+    }
+
+    @Test
+    fun decodesAnonymousCfsErrorReportWithNullInstallationId() {
+        val payload = CfsErrorReport.encode(
+            deviceId = 0u,
+            errorInfo = CfsErrorReport.ErrorInfo.of(
+                boot = CfsErrorReport.BootError.NONE,
+                reset = CfsErrorReport.ResetCause.WATCHDOG,
+            ),
+        )
+        val report = CapturedInstallationReport.fromPayloadBytes(payload)
+        assertTrue(report.isValidPacket)
+        assertTrue(report.isErrorReport)
+        assertNull(report.metadata?.installationId)
+        assertEquals(InstallationRecordFormats.CFS_ERROR_REPORT_V1, report.metadata?.recordFormat)
+        assertEquals("Reset: Watchdog", CfsErrorReportFormatter.headline(report.errorReport!!))
     }
 }

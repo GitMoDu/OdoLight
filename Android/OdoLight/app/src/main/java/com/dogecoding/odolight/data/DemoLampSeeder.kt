@@ -14,6 +14,7 @@ import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
 import com.dogecoding.odolight.protocol.LampType
+import com.dogecoding.odolight.protocol.LightModeEnum
 import com.dogecoding.odolight.protocol.OdoLightCfsReportEncoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
 import com.dogecoding.odolight.protocol.SensorFlag
@@ -22,7 +23,7 @@ import java.util.Base64
 /**
  * Ships a single generic local-only Demo Lamp so the app is immediately explorable out of the
  * box, plus a wire-exact simulated optical scan generator so users can test lamp discovery,
- * report decoding, icon selection, and cloud sync without physical hardware.
+ * report decoding, multi-mode light odometry, icon selection, and cloud sync without hardware.
  */
 object DemoLampSeeder {
     const val DEMO_LAMP_ID = "demo-lamp"
@@ -39,8 +40,8 @@ object DemoLampSeeder {
             fixtureName = LampFixtureEnum.LED_STRIP.name,
             layoutName = LampLayoutEnum.SINGLE.name,
             placeContextName = PlaceContextEnum.LIVING_ROOM.name,
-            hardwareSummary = "Sample OdoLight installation",
-            notes = "Local-only demo lamp. Scan a real OdoLight lamp or use Simulate Scan to add lamps to your fleet.",
+            hardwareSummary = "Sample multi-mode OdoLight installation",
+            notes = "Local-only demo lamp showcasing multi-mode light odometry. Scan a real OdoLight lamp or use Simulate Scan to add lamps to your fleet.",
             preferredBlobLayout = BlobLayoutPreset.HORIZONTAL_STRIP.name,
             iconRef = null,
             accentColorHex = LampType.GENERIC_LAMP.defaultAccentHex,
@@ -52,6 +53,8 @@ object DemoLampSeeder {
     )
 
     fun createDemoCaptures(nowEpochMs: Long): List<OdometryCaptureEntity> {
+        // 7d 0h (604,800 s) total uptime split cleanly across non-emitting and emitting modes
+        // so Active Time (25.0% = 1d 18h) is synthesized automatically without extra wire bytes.
         val samplePayload = OdoLightCfsReportEncoder.encodeCfsReport(
             installationId = SIMULATED_INSTALLATION_ID,
             installationName = "Demo Lamp",
@@ -67,7 +70,14 @@ object DemoLampSeeder {
             colorCapability = ColorCapabilityEnum.RGBW,
             controlFlags = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.AUTOMATIC),
             sensorFlags = SensorFlag.toMask(SensorFlag.MOTION),
-            activeSeconds = 118_440uL,
+            modeDurations = listOf(
+                LightModeEnum.OFF to 423_360uL,          // 70.0%
+                LightModeEnum.STANDBY to 30_240uL,       //  5.0%
+                LightModeEnum.WHITE to 60_480uL,         // 10.0%
+                LightModeEnum.COLOR_DIM to 48_384uL,     //  8.0%
+                LightModeEnum.COLOR_BRIGHT to 18_144uL,  //  3.0%
+                LightModeEnum.FIREPLACE to 24_192uL,     //  4.0%
+            ),
             presenceCount = 148uL,
         )
         val encoder = Base64.getEncoder()
@@ -102,7 +112,14 @@ object DemoLampSeeder {
         val seq = scanSequence.coerceAtLeast(1)
         val bootCounter = (10 + seq).toULong()
         val upTimeSeconds = (86_400L * 7L + seq * 3_600L).toULong()
-        val activeSeconds = (14_400L + seq * 900L).toULong()
+        val ambientSeconds = (64_800L + seq * 900L).toULong()
+        val warmWhiteSeconds = (32_400L + seq * 450L).toULong()
+        val gradientSeconds = (18_000L + seq * 300L).toULong()
+        val sunsetSeconds = (10_800L + seq * 150L).toULong()
+        val standbySeconds = (28_800L + seq * 300L).toULong()
+        val offSeconds = upTimeSeconds - (
+            ambientSeconds + warmWhiteSeconds + gradientSeconds + sunsetSeconds + standbySeconds
+        )
         val presenceCount = (120L + seq * 7L).toULong()
 
         val payloadBytes = OdoLightCfsReportEncoder.encodeCfsReport(
@@ -120,7 +137,14 @@ object DemoLampSeeder {
             colorCapability = ColorCapabilityEnum.RGBW,
             controlFlags = ControlFlag.toMask(ControlFlag.MANUAL, ControlFlag.AUTOMATIC),
             sensorFlags = SensorFlag.toMask(SensorFlag.PRESENCE),
-            activeSeconds = activeSeconds,
+            modeDurations = listOf(
+                LightModeEnum.OFF to offSeconds,
+                LightModeEnum.STANDBY to standbySeconds,
+                LightModeEnum.AMBIENT to ambientSeconds,
+                LightModeEnum.WARM_WHITE to warmWhiteSeconds,
+                LightModeEnum.GRADIENT to gradientSeconds,
+                LightModeEnum.SUNSET to sunsetSeconds,
+            ),
             presenceCount = presenceCount,
         )
 

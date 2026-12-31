@@ -1,5 +1,8 @@
 package com.dogecoding.odolight.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
@@ -9,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.activityViewModels
@@ -28,7 +32,11 @@ import com.dogecoding.odolight.cloud.OdoLightCloudViewModel
 import com.dogecoding.odolight.data.OdoLightRepository
 import com.dogecoding.odolight.databinding.ViewOpticalCaptureCardBinding
 import com.dogecoding.odolight.protocol.CapturedInstallationReport
+import com.dogecoding.odolight.protocol.CfsErrorReportFormatter
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * OdoLight optical installation report scanner screen built on top of [OpticalScannerFragment].
@@ -163,11 +171,27 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
         cardBinding.btnDismissCapture.setOnClickListener {
             receiverViewModel.dismissCaptureSummary()
         }
+        cardBinding.btnCopyCaptureDiagnostic.setOnClickListener {
+            val state = receiverViewModel.captureState.value
+            val report = state.lastCapturedReport ?: return@setOnClickListener
+            val errorReport = report.errorReport ?: return@setOnClickListener
+            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                .format(Date(report.capturedAtEpochMs))
+            val text = CfsErrorReportFormatter.formatCopyableDiagnostic(
+                report = errorReport,
+                lampName = state.lastResolvedCapture?.lamp?.name,
+                capturedAtLabel = timestamp,
+                linkCrcValid = report.linkCrcValid,
+            )
+            val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Boot Error Diagnostic", text))
+            Toast.makeText(requireContext(), R.string.toast_diagnostic_copied, Toast.LENGTH_SHORT).show()
+        }
         cardBinding.btnOpenDetectedLamp.setOnClickListener {
-            val resolved = receiverViewModel.captureState.value.lastResolvedCapture ?: return@setOnClickListener
+            val lamp = receiverViewModel.captureState.value.lastResolvedCapture?.lamp ?: return@setOnClickListener
             findNavController().navigate(
                 R.id.action_receiver_to_detail,
-                bundleOf("lampId" to resolved.lamp.id),
+                bundleOf("lampId" to lamp.id),
             )
         }
         return cardBinding.root
@@ -182,7 +206,9 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
         val report = receiverViewModel.onOpticalPacketCaptured(packet, captureSequence)
         lampsViewModel.saveScannedOpticalPacket(report) { resolved ->
             receiverViewModel.setResolvedCapture(captureSequence, resolved)
-            cloudViewModel.syncImmediately(silent = true)
+            if (resolved.capture != null) {
+                cloudViewModel.syncImmediately(silent = true)
+            }
             presentNewLampDialogIfNeeded(report, resolved)
         }
     }
@@ -196,7 +222,9 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
         triggerCaptureHaptic()
         lampsViewModel.simulateOpticalScan { report, resolved ->
             receiverViewModel.showSimulatedCapture(report, resolved)
-            cloudViewModel.syncImmediately(silent = true)
+            if (resolved.capture != null) {
+                cloudViewModel.syncImmediately(silent = true)
+            }
             presentNewLampDialogIfNeeded(report, resolved)
         }
     }
@@ -221,12 +249,13 @@ class OpticalReceiverFragment : OpticalScannerFragment() {
         report: CapturedInstallationReport,
         resolved: OdoLightRepository.ResolvedOpticalCapture,
     ) {
-        if (!isAdded || resolved.matchKind != OdoLightRepository.LampMatchKind.CREATED_NEW) return
+        if (!isAdded || report.isErrorReport || resolved.matchKind != OdoLightRepository.LampMatchKind.CREATED_NEW) return
+        val lamp = resolved.lamp ?: return
         val existing = childFragmentManager.findFragmentByTag(NewLampDiscoveredDialogFragment.TAG)
         if (existing == null) {
             setScanningPaused(true)
             NewLampDiscoveredDialogFragment.newInstance(
-                lamp = resolved.lamp,
+                lamp = lamp,
                 metaLine = InstallationReportFormatter.formatMetaLine(report),
                 packetSummary = InstallationReportFormatter.formatCaptureSummary(report),
             ).show(childFragmentManager, NewLampDiscoveredDialogFragment.TAG)

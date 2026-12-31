@@ -648,6 +648,90 @@ namespace
 			&& ExpectEndStructure(decoder2)
 			&& decoder2.Next(end) == CfsResult::End;
 	}
+
+	bool TestLightModeDurationFields()
+	{
+		if (OdoLight::IsEmitting(OdoLight::LightModeEnum::Unknown)
+			|| OdoLight::IsEmitting(OdoLight::LightModeEnum::Off)
+			|| OdoLight::IsEmitting(OdoLight::LightModeEnum::Standby)
+			|| !OdoLight::IsEmitting(OdoLight::LightModeEnum::On)
+			|| !OdoLight::IsEmitting(OdoLight::LightModeEnum::White)
+			|| !OdoLight::IsEmitting(OdoLight::LightModeEnum::ColorDim)
+			|| !OdoLight::IsEmitting(OdoLight::LightModeEnum::Fireplace))
+		{
+			return false;
+		}
+
+		struct MultiModeExtra
+		{
+			struct LightSection
+			{
+				uint64_t OffSeconds;
+				uint64_t ColorDimSeconds;
+				uint64_t FireplaceSeconds;
+			};
+
+			LightSection Light;
+		};
+
+		namespace CfsSchema = Inertia::Components::CompactFieldStream::Schema;
+		using LightMode = OdoLight::LightModeEnum;
+		using LightField = CfsSchema::Structure<
+			MultiModeExtra, MultiModeExtra::LightSection, &MultiModeExtra::Light,
+			static_cast<uint64_t>(CfsConcept::Light),
+			OdoLight::InstallationReport::LightModeDurationField<MultiModeExtra::LightSection, LightMode::Off, &MultiModeExtra::LightSection::OffSeconds>,
+			OdoLight::InstallationReport::LightModeDurationField<MultiModeExtra::LightSection, LightMode::ColorDim, &MultiModeExtra::LightSection::ColorDimSeconds>,
+			OdoLight::InstallationReport::LightModeDurationField<MultiModeExtra::LightSection, LightMode::Fireplace, &MultiModeExtra::LightSection::FireplaceSeconds>>;
+
+		using MultiModeReport = OdoLight::InstallationReport::ExtendedOdometry<MultiModeExtra, LightField>;
+
+		OdoLight::InstallationReport::Metadata meta{};
+		meta.Firmware = { 1, 4, 0 };
+		OdoLight::InstallationReport::Odometry odo{};
+		odo.BootCounter = 5;
+		odo.UpTimeSeconds = 1000;
+		const MultiModeExtra extra{ { 600, 250, 150 } };
+
+		uint8_t buffer[128];
+		size_t size = 0;
+		if (!MultiModeReport::BuildReport(buffer, sizeof(buffer), size, meta, odo, extra)) return false;
+
+		const OdoLight::HardwareDescriptor defaultHw{};
+		CfsDecoder decoder(buffer, size);
+		uint64_t version = 0;
+		CfsEntry end{};
+		return decoder.ReadVersion(version) == CfsResult::Success && version == 1
+			&& ExpectBeginConcept(decoder, CfsConcept::Id)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, 0x7F3D5EBFUL)
+			&& ExpectUnsigned(decoder, CfsNumeric::Version, 1)
+			&& ExpectEndStructure(decoder)
+			&& ExpectBeginConcept(decoder, CfsConcept::Installation)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, 0)
+			&& ExpectEndStructure(decoder)
+			&& ExpectFirmwareVersion(decoder, meta.Firmware)
+			&& ExpectHardwareDescriptor(decoder, defaultHw)
+			&& ExpectBeginConcept(decoder, CfsConcept::Odometer)
+			&& ExpectBeginConcept(decoder, CfsConcept::Boot)
+			&& ExpectUnsigned(decoder, CfsNumeric::Counter, 5)
+			&& ExpectEndStructure(decoder)
+			&& ExpectUnsigned(decoder, CfsNumeric::DurationSeconds, 1000)
+			&& ExpectBeginConcept(decoder, CfsConcept::Light)
+			&& ExpectBeginConcept(decoder, CfsConcept::Mode)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, OdoLight::ToCode(LightMode::Off))
+			&& ExpectUnsigned(decoder, CfsNumeric::DurationSeconds, 600)
+			&& ExpectEndStructure(decoder)
+			&& ExpectBeginConcept(decoder, CfsConcept::Mode)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, OdoLight::ToCode(LightMode::ColorDim))
+			&& ExpectUnsigned(decoder, CfsNumeric::DurationSeconds, 250)
+			&& ExpectEndStructure(decoder)
+			&& ExpectBeginConcept(decoder, CfsConcept::Mode)
+			&& ExpectUnsigned(decoder, CfsNumeric::Code, OdoLight::ToCode(LightMode::Fireplace))
+			&& ExpectUnsigned(decoder, CfsNumeric::DurationSeconds, 150)
+			&& ExpectEndStructure(decoder)
+			&& ExpectEndStructure(decoder)
+			&& ExpectEndStructure(decoder)
+			&& decoder.Next(end) == CfsResult::End;
+	}
 }
 
 void setup()
@@ -657,7 +741,7 @@ void setup()
 		&& TestMissingFirmwareVersionFails() && TestExtendedOdometryReport() && TestInvalidDocumentId()
 		&& TestBootErrorReport() && TestMaximumPayload()
 		&& TestDefaultMetadataOmitsEmptyFlags() && TestComposedExtensions()
-		&& TestExtendedController();
+		&& TestExtendedController() && TestLightModeDurationFields();
 	Serial.println(pass ? F("RESULT: PASS") : F("RESULT: FAIL"));
 	Serial.flush();
 }

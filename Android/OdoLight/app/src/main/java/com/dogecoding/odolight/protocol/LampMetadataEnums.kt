@@ -238,3 +238,67 @@ enum class SensorFlag(val bit: Int, val displayName: String) {
         }
     }
 }
+
+/**
+ * OdoLight Light Mode Vocabulary (v1).
+ *
+ * Append-only, user-facing operating mode codes emitted inside CFS
+ * `Light { Mode { Code, DurationSeconds }, ... }`, wire-exact with
+ * `OdoLight::LightModeEnum` in `OdoLightMetadata.h`.
+ *
+ * Band layout (all codes 0..127 encode in 1 ULEB128 payload byte):
+ * - `0..15`:   Non-emitting          (`isEmitting == false`)
+ * - `16..31`:  White / Functional    (`isEmitting == true`)
+ * - `32..47`:  Color / Ambient       (`isEmitting == true`)
+ * - `48..127`: Effects / Scenes      (`isEmitting == true`)
+ */
+enum class LightModeEnum(
+    val code: Int,
+    val displayName: String,
+    val isEmitting: Boolean,
+) {
+    // Non-emitting (0..15)
+    UNKNOWN(0, "Unknown Mode", isEmitting = false),
+    OFF(1, "Off", isEmitting = false),
+    STANDBY(2, "Standby", isEmitting = false),
+
+    // White / Functional (16..31)
+    ON(16, "On", isEmitting = true),
+    WHITE(17, "White", isEmitting = true),
+    WARM_WHITE(18, "Warm White", isEmitting = true),
+    COOL_WHITE(19, "Cool White", isEmitting = true),
+    DAYLIGHT(20, "Daylight", isEmitting = true),
+    NIGHT_LIGHT(21, "Night Light", isEmitting = true),
+    READING(22, "Reading", isEmitting = true),
+
+    // Color / Ambient (32..47)
+    COLOR(32, "Color", isEmitting = true),
+    COLOR_DIM(33, "Color Dim", isEmitting = true),
+    COLOR_BRIGHT(34, "Color Bright", isEmitting = true),
+    AMBIENT(35, "Ambient", isEmitting = true),
+    ACCENT(36, "Accent", isEmitting = true),
+    GRADIENT(37, "Gradient", isEmitting = true),
+    COLOR_CYCLE(38, "Color Cycle", isEmitting = true),
+
+    // Effects / Scenes (48..127)
+    FIREPLACE(48, "Fireplace", isEmitting = true),
+    CANDLE(49, "Candle", isEmitting = true),
+    SUNRISE(50, "Sunrise", isEmitting = true),
+    SUNSET(51, "Sunset", isEmitting = true),
+    BREATHING(52, "Breathing", isEmitting = true),
+    RAINBOW(53, "Rainbow", isEmitting = true),
+    AURORA(54, "Aurora", isEmitting = true);
+
+    companion object {
+        const val EMITTING_CODE_START = 16
+
+        fun fromCode(code: Int): LightModeEnum? =
+            entries.firstOrNull { it.code == code }
+
+        fun formatCode(code: Int): String =
+            fromCode(code)?.displayName ?: "Mode #$code"
+
+        fun isEmittingCode(code: Int): Boolean =
+            fromCode(code)?.isEmitting ?: (code >= EMITTING_CODE_START)
+    }
+}

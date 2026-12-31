@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.dogecoding.odolight.R
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
 import com.dogecoding.odolight.databinding.ItemCaptureRowBinding
+import com.dogecoding.odolight.protocol.CfsErrorReportFormatter
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
 import com.dogecoding.odolight.protocol.InstallationRecordFormats
 import com.dogecoding.odolight.protocol.InstallationReportCodec
@@ -19,7 +20,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.CaptureViewHolder>(DiffCallback) {
+class CapturesAdapter(
+    private val onErrorCaptureClick: ((OdometryCaptureEntity) -> Unit)? = null,
+) : ListAdapter<OdometryCaptureEntity, CapturesAdapter.CaptureViewHolder>(DiffCallback) {
 
     private val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -44,6 +47,49 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
             val ctx = binding.root.context
             binding.tvCaptureTimestamp.text = dateFormatter.format(Date(capture.capturedAtEpochMs))
 
+            val payloadBytes = capture.installationPayloadBytes()
+            val decoded = InstallationReportCodec.decode(payloadBytes)
+            val isError = capture.isErrorReport || decoded is DecodedInstallationMetrics.CfsErrorReportMetrics
+            val crcLabel = if (capture.linkCrcValid && capture.recordChecksumValid) "CRC OK" else "CRC WARN"
+
+            if (isError) {
+                val coral = ContextCompat.getColor(ctx, R.color.accent_coral)
+                binding.root.strokeColor = coral
+                binding.tvCaptureSourceBadge.text = if (capture.syncedToCloud) "ERROR • CLOUD" else "ERROR"
+                binding.tvCaptureSourceBadge.setTextColor(coral)
+
+                val errorReport = (decoded as? DecodedInstallationMetrics.CfsErrorReportMetrics)?.report
+                val fwLabel = errorReport?.let { CfsErrorReportFormatter.formatFirmwareLabel(it.firmwareVersion) }
+                binding.tvCaptureMetrics.text = buildString {
+                    append("Boot Error")
+                    fwLabel?.let { append(" • FW $it") }
+                    append(" • $crcLabel")
+                }
+
+                val summary = errorReport?.let { CfsErrorReportFormatter.formatOneLineSummary(it) }
+                    ?: capture.errorLog?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: if (capture.errorCode != 0) "Boot Error #${capture.errorCode}" else "Boot Error Report"
+                binding.tvCaptureInstallSummary.visibility = View.VISIBLE
+                binding.tvCaptureInstallSummary.setTextColor(coral)
+                binding.tvCaptureInstallSummary.text = summary
+
+                if (onErrorCaptureClick != null) {
+                    binding.root.isClickable = true
+                    binding.root.isFocusable = true
+                    binding.root.setOnClickListener { onErrorCaptureClick.invoke(capture) }
+                } else {
+                    binding.root.setOnClickListener(null)
+                    binding.root.isClickable = false
+                    binding.root.isFocusable = false
+                }
+                return
+            }
+
+            binding.root.strokeColor = ContextCompat.getColor(ctx, R.color.stroke_subtle)
+            binding.root.setOnClickListener(null)
+            binding.root.isClickable = false
+            binding.root.isFocusable = false
+
             when {
                 capture.isDemo -> {
                     binding.tvCaptureSourceBadge.text = "DEMO"
@@ -59,9 +105,6 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
                 }
             }
 
-            val crcLabel = if (capture.linkCrcValid && capture.recordChecksumValid) "CRC OK" else "CRC WARN"
-            val payloadBytes = capture.installationPayloadBytes()
-            val decoded = InstallationReportCodec.decode(payloadBytes)
             val firmwareLabel = (decoded as? DecodedInstallationMetrics.CfsDocumentMetrics)
                 ?.let { OdoLightCfsReportDecoder.extractMetadata(it.document)?.firmwareVersionLabel }
             val hasParsedBase = capture.recordVersion > 0 || !capture.startDateIso.isNullOrBlank() ||
@@ -81,6 +124,7 @@ class CapturesAdapter : ListAdapter<OdometryCaptureEntity, CapturesAdapter.Captu
 
             if (summary != null) {
                 binding.tvCaptureInstallSummary.visibility = View.VISIBLE
+                binding.tvCaptureInstallSummary.setTextColor(ContextCompat.getColor(ctx, R.color.accent_green))
                 binding.tvCaptureInstallSummary.text = summary
             } else {
                 binding.tvCaptureInstallSummary.visibility = View.GONE

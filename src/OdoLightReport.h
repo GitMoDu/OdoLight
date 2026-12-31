@@ -89,6 +89,33 @@ namespace OdoLight
 			}
 		};
 
+		/**
+		 * Reusable schema field helper that writes a `Mode { Code, DurationSeconds }` entry
+		 * inside a `Light { ... }` structure using the shared `OdoLight::LightModeEnum` vocabulary.
+		 */
+		template<typename OwnerType, LightModeEnum Mode, uint64_t OwnerType::*DurationMember>
+		struct LightModeDurationField
+		{
+			static Inertia::Components::CompactFieldStream::Schema::Result Write(
+				CfsEncoder& encoder, const OwnerType& value)
+			{
+				CfsResult result = encoder.BeginStructure(CfsConcept::Mode);
+				if (result == CfsResult::Success)
+				{
+					result = encoder.WriteUnsigned(CfsNumeric::Code, ToCode(Mode));
+				}
+				if (result == CfsResult::Success)
+				{
+					result = encoder.WriteUnsigned(CfsNumeric::DurationSeconds, value.*DurationMember);
+				}
+				if (result == CfsResult::Success)
+				{
+					result = encoder.EndStructure();
+				}
+				return Inertia::Components::CompactFieldStream::Schema::FromCodec(result);
+			}
+		};
+
 		template<
 			typename OdometrySection = EmptySection,
 			typename ReportSection = EmptySection,

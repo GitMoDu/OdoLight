@@ -314,6 +314,71 @@ namespace OdoLight
 			return true;
 		}
 	};
+
+	/**
+	 * OdoLight Light Mode Vocabulary (v1).
+	 *
+	 * Append-only, user-facing operating mode codes emitted inside CFS
+	 * `Light { Mode { Code, DurationSeconds }, ... }`.
+	 * Firmware may use any internal state machine and map states onto these
+	 * front-end mode names when building a report.
+	 *
+	 * Wire encoding & compatibility rules:
+	 * - Encoded as ULEB128 unsigned integer in `CfsNumeric::Code`.
+	 * - Codes 0..127 encode in a single payload byte (2 bytes total with tag).
+	 * - Never renumber or repurpose existing codes; append new modes inside
+	 *   their band or at the next unused code.
+	 * - Band layout:
+	 *     0..15   Non-emitting          (`IsEmitting == false`)
+	 *     16..31  White / Functional    (`IsEmitting == true`)
+	 *     32..47  Color / Ambient       (`IsEmitting == true`)
+	 *     48..127 Effects / Scenes      (`IsEmitting == true`)
+	 */
+	enum class LightModeEnum : uint16_t
+	{
+		// Non-emitting (0..15)
+		Unknown = 0,      // Unspecified mode
+		Off = 1,          // Light off
+		Standby = 2,      // Armed / waiting for trigger
+
+		// White / Functional (16..31)
+		On = 16,          // Generic active light
+		White = 17,       // General white lighting
+		WarmWhite = 18,   // Warm white (~2700K-3000K)
+		CoolWhite = 19,   // Neutral-cool white (~4000K-5000K)
+		Daylight = 20,    // High-CCT daylight (~5500K-6500K)
+		NightLight = 21,  // Low-intensity night orientation light
+		Reading = 22,     // Focused reading / task illumination
+
+		// Color / Ambient (32..47)
+		Color = 32,       // Generic static color
+		ColorSoft = 33,   // Subdued / soft color style
+		ColorVivid = 34,  // High-intensity / vivid color style
+		Ambient = 35,     // Soft background / indirect glow
+		Accent = 36,      // Highlight / decorative accent
+		Gradient = 37,    // Multi-zone static color gradient
+
+		// Effects / Scenes (48..127)
+		Fireplace = 48,   // Animated warm fire / hearth flicker
+		Candle = 49,      // Gentle single-flame flicker
+		Sunrise = 50,     // Gradual warm wake-up ramp
+		Sunset = 51,      // Gradual warm wind-down fade
+		Breathing = 52,   // Slow rhythmic brightness swell
+		ColorCycle = 53,  // Stepped switching between colors
+		ColorFade = 54,   // Smooth continuous hue rotation / crossfade
+		Rainbow = 55,     // Multi-color animated spectrum
+		Aurora = 56       // Flowing cool multi-color waves
+	};
+
+	constexpr uint16_t ToCode(const LightModeEnum mode)
+	{
+		return static_cast<uint16_t>(mode);
+	}
+
+	constexpr bool IsEmitting(const LightModeEnum mode)
+	{
+		return static_cast<uint16_t>(mode) >= 16u;
+	}
 }
 
 #endif

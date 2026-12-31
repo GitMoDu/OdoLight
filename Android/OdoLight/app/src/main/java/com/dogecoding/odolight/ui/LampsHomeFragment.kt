@@ -93,6 +93,7 @@ class LampsHomeFragment : Fragment() {
             lampsViewModel.simulateOpticalScan { dump, resolved ->
                 cloudViewModel.syncImmediately(silent = true)
                 if (!isAdded) return@simulateOpticalScan
+                val lamp = resolved.lamp ?: return@simulateOpticalScan
                 if (resolved.matchKind == OdoLightRepository.LampMatchKind.CREATED_NEW) {
                     val meta = dump.metadata
                     val metaLine = if (meta != null) {
@@ -107,14 +108,14 @@ class LampsHomeFragment : Fragment() {
                         "Simulated odometry record saved"
                     }
                     NewLampDiscoveredDialogFragment.newInstance(
-                        lamp = resolved.lamp,
+                        lamp = lamp,
                         metaLine = metaLine,
                         packetSummary = summary,
                     ).show(childFragmentManager, NewLampDiscoveredDialogFragment.TAG)
                 } else {
                     Toast.makeText(
                         requireContext(),
-                        "Simulated scan saved for ${resolved.lamp.name}",
+                        "Simulated scan saved for ${lamp.name}",
                         Toast.LENGTH_SHORT,
                     ).show()
                 }

@@ -1,7 +1,11 @@
 package com.dogecoding.odolight.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -10,7 +14,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import android.content.res.ColorStateList
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.ColorInt
@@ -28,10 +31,14 @@ import com.dogecoding.odolight.R
 import com.dogecoding.odolight.cloud.OdoLightCloudViewModel
 import com.dogecoding.odolight.data.LampDetail
 import com.dogecoding.odolight.data.db.LampEntity
+import com.dogecoding.odolight.data.db.OdometryCaptureEntity
 import com.dogecoding.odolight.databinding.FragmentLampDetailBinding
 import com.dogecoding.odolight.databinding.ItemDetailSpecRowBinding
 import com.dogecoding.odolight.databinding.ItemSpecificMetricGroupBinding
 import com.dogecoding.odolight.databinding.ItemSpecificMetricRowBinding
+import com.dogecoding.odolight.protocol.CfsErrorReportFormatter
+import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
+import com.dogecoding.odolight.protocol.InstallationReportCodec
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -52,6 +59,7 @@ class LampDetailFragment : Fragment() {
     private var currentLamp: LampEntity? = null
     private var pendingCameraUri: Uri? = null
     private var isRawCfsExpanded: Boolean = false
+    private var isBootErrorExpanded: Boolean = false
 
     private val captureDateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -99,14 +107,17 @@ class LampDetailFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        capturesAdapter = CapturesAdapter()
+        capturesAdapter = CapturesAdapter(
+            onErrorCaptureClick = { capture -> showErrorCaptureDialog(capture) },
+        )
         binding.rvCaptures.adapter = capturesAdapter
 
         val cyanColor = ContextCompat.getColor(requireContext(), R.color.accent_cyan)
+        val coralColor = ContextCompat.getColor(requireContext(), R.color.accent_coral)
         val secondaryColor = ContextCompat.getColor(requireContext(), R.color.text_secondary)
         setSizedStartIcon(binding.tvKpiUptimeLabel, R.drawable.ic_metric_uptime, 14, cyanColor)
-        setSizedStartIcon(binding.tvKpiBootsLabel, R.drawable.ic_metric_boots, 14, secondaryColor)
-        setSizedStartIcon(binding.tvKpiStartedLabel, R.drawable.ic_metric_calendar, 14, secondaryColor)
+        setSizedStartIcon(binding.tvOdometryModesHeader, R.drawable.ic_metric_light, 14, secondaryColor)
+        setSizedStartIcon(binding.tvBootErrorTitle, R.drawable.ic_metric_alert, 16, coralColor)
 
         binding.toolbar.overflowIcon?.mutate()?.setTint(
             ContextCompat.getColor(requireContext(), R.color.text_primary),
@@ -140,6 +151,11 @@ class LampDetailFragment : Fragment() {
         binding.btnToggleRawCfs.setOnClickListener {
             isRawCfsExpanded = !isRawCfsExpanded
             updateRawCfsExpansionUi()
+        }
+
+        binding.layoutBootErrorHeader.setOnClickListener {
+            isBootErrorExpanded = !isBootErrorExpanded
+            updateBootErrorExpansionUi()
         }
 
         binding.btnCaptureOdometry.setOnClickListener {
@@ -191,15 +207,91 @@ class LampDetailFragment : Fragment() {
         binding.toolbar.menu.findItem(R.id.action_clear_history)?.isEnabled = detail.captures.isNotEmpty()
 
         val reportUi = LampReportUiParser.buildDetailUi(detail)
-        renderCommonOdometry(reportUi.commonOdometry)
+        renderBootError(reportUi.activeBootError)
+        renderCommonOdometry(reportUi.commonOdometry, hasAnyCaptures = detail.captures.isNotEmpty())
         renderSpecificMetrics(reportUi)
         renderInstallationProfile(reportUi)
     }
 
-    private fun renderCommonOdometry(common: CommonOdometryUi?) {
+    private fun renderBootError(errorUi: ActiveBootErrorUi?) {
+        if (errorUi == null) {
+            isBootErrorExpanded = false
+            binding.cardBootError.visibility = View.GONE
+            binding.btnCopyBootError.setOnClickListener(null)
+            return
+        }
+
+        binding.cardBootError.visibility = View.VISIBLE
+        binding.tvBootErrorCapturedAt.text =
+            "Captured ${captureDateFormatter.format(Date(errorUi.capturedAtEpochMs))}"
+        binding.tvBootErrorBadge.text = errorUi.firmwareBadge
+        binding.tvBootErrorHeadline.text = errorUi.headline
+
+        if (!errorUi.resetCauseLabel.isNullOrBlank()) {
+            binding.tvBootErrorResetCause.visibility = View.VISIBLE
+            binding.tvBootErrorResetCause.text = errorUi.resetCauseLabel
+        } else {
+            binding.tvBootErrorResetCause.visibility = View.GONE
+        }
+
+        if (!errorUi.logEntriesBlock.isNullOrBlank()) {
+            binding.tvBootErrorLogs.visibility = View.VISIBLE
+            binding.tvBootErrorLogs.text = errorUi.logEntriesBlock
+        } else {
+            binding.tvBootErrorLogs.visibility = View.GONE
+        }
+
+        binding.btnCopyBootError.setOnClickListener {
+            copyDiagnosticToClipboard(errorUi.copyableDiagnostic)
+        }
+        updateBootErrorExpansionUi()
+    }
+
+    private fun updateBootErrorExpansionUi() {
+        binding.layoutBootErrorDetails.visibility =
+            if (isBootErrorExpanded) View.VISIBLE else View.GONE
+        binding.tvBootErrorToggle.setText(
+            if (isBootErrorExpanded) R.string.detail_boot_error_hide else R.string.detail_boot_error_show,
+        )
+    }
+
+    private fun copyDiagnosticToClipboard(text: String) {
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Boot Error Diagnostic", text))
+        Toast.makeText(requireContext(), R.string.toast_diagnostic_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showErrorCaptureDialog(capture: OdometryCaptureEntity) {
+        val decoded = InstallationReportCodec.decode(capture.installationPayloadBytes())
+        val capturedAtLabel = captureDateFormatter.format(Date(capture.capturedAtEpochMs))
+        val bodyText = when (decoded) {
+            is DecodedInstallationMetrics.CfsErrorReportMetrics ->
+                CfsErrorReportFormatter.formatCopyableDiagnostic(
+                    report = decoded.report,
+                    lampName = currentLamp?.name,
+                    capturedAtLabel = capturedAtLabel,
+                    linkCrcValid = capture.linkCrcValid,
+                )
+            else -> capture.errorLog
+                ?: "Boot Error #${capture.errorCode} ($capturedAtLabel)"
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Boot Error • $capturedAtLabel")
+            .setMessage(bodyText)
+            .setPositiveButton("Close", null)
+            .setNeutralButton(R.string.action_copy_diagnostic) { _, _ ->
+                copyDiagnosticToClipboard(bodyText)
+            }
+            .show()
+    }
+
+    private fun renderCommonOdometry(
+        common: CommonOdometryUi?,
+        hasAnyCaptures: Boolean,
+    ) {
         if (common == null) {
             binding.cardLatestMetrics.visibility = View.GONE
-            binding.cardNoCaptures.visibility = View.VISIBLE
+            binding.cardNoCaptures.visibility = if (hasAnyCaptures) View.GONE else View.VISIBLE
             return
         }
 
@@ -216,16 +308,71 @@ class LampDetailFragment : Fragment() {
             binding.tvOdometryOpaqueFallback.visibility = View.GONE
 
             binding.tvKpiUptime.text = common.uptimeText
-            binding.tvKpiBoots.text = common.bootsText
-            binding.tvKpiStartDate.text = common.startDateText
-            binding.tvKpiFourthLabel.text = common.fourthTileLabel
+            if (!common.uptimeSubtitle.isNullOrBlank()) {
+                binding.tvKpiUptimeSubtitle.visibility = View.VISIBLE
+                binding.tvKpiUptimeSubtitle.text = common.uptimeSubtitle
+            } else {
+                binding.tvKpiUptimeSubtitle.visibility = View.GONE
+            }
+
+            val secondaryColor = resolveToneColor(common.secondaryTileTone)
+            val secondaryIconTint = if (common.secondaryTileTone == MetricTone.DEFAULT) {
+                ContextCompat.getColor(requireContext(), R.color.text_secondary)
+            } else {
+                secondaryColor
+            }
+            binding.tvKpiSecondaryLabel.text = common.secondaryTileLabel
             setSizedStartIcon(
-                textView = binding.tvKpiFourthLabel,
-                iconRes = resolveMetricIconRes(common.fourthTileIcon),
+                textView = binding.tvKpiSecondaryLabel,
+                iconRes = resolveMetricIconRes(common.secondaryTileIcon),
                 sizeDp = 14,
-                tintColor = ContextCompat.getColor(requireContext(), R.color.accent_green),
+                tintColor = secondaryIconTint,
             )
-            binding.tvKpiFourthValue.text = common.fourthTileValue
+            binding.tvKpiSecondaryValue.text = common.secondaryTileValue
+            binding.tvKpiSecondaryValue.setTextColor(secondaryColor)
+
+            if (!common.secondaryTileSubtitle.isNullOrBlank()) {
+                binding.tvKpiSecondarySubtitle.visibility = View.VISIBLE
+                binding.tvKpiSecondarySubtitle.text = common.secondaryTileSubtitle
+            } else {
+                binding.tvKpiSecondarySubtitle.visibility = View.GONE
+            }
+
+            val activeProgress = common.secondaryTileProgress
+            if (activeProgress != null) {
+                binding.progressKpiActive.visibility = View.VISIBLE
+                binding.progressKpiActive.progress = (activeProgress * 1000f).roundToInt().coerceIn(0, 1000)
+                binding.progressKpiActive.setIndicatorColor(secondaryColor)
+            } else {
+                binding.progressKpiActive.visibility = View.GONE
+            }
+
+            val light = common.lightActivity
+            val activeModes = light?.activeModes.orEmpty()
+            val inactiveNote = light?.inactiveNote
+            if (activeModes.isNotEmpty() || !inactiveNote.isNullOrBlank()) {
+                binding.layoutOdometryModes.visibility = View.VISIBLE
+                val inflater = LayoutInflater.from(requireContext())
+                binding.containerOdometryModes.removeAllViews()
+                activeModes.forEachIndexed { idx, item ->
+                    bindMetricRow(
+                        inflater = inflater,
+                        container = binding.containerOdometryModes,
+                        item = item,
+                        showDivider = idx != activeModes.lastIndex,
+                    )
+                }
+                binding.tvOdometryModesHeader.visibility =
+                    if (activeModes.isNotEmpty()) View.VISIBLE else View.GONE
+                if (!inactiveNote.isNullOrBlank()) {
+                    binding.tvOdometryInactiveNote.visibility = View.VISIBLE
+                    binding.tvOdometryInactiveNote.text = inactiveNote
+                } else {
+                    binding.tvOdometryInactiveNote.visibility = View.GONE
+                }
+            } else {
+                binding.layoutOdometryModes.visibility = View.GONE
+            }
         } else {
             binding.layoutOdometryKpis.visibility = View.GONE
             binding.tvOdometryOpaqueFallback.visibility = View.VISIBLE
@@ -236,9 +383,8 @@ class LampDetailFragment : Fragment() {
     private fun renderSpecificMetrics(reportUi: LampDetailReportUi) {
         val hasGroups = reportUi.specificGroups.isNotEmpty()
         val hasOpaque = !reportUi.opaquePayloadHex.isNullOrBlank()
-        val hasRaw = !reportUi.rawReportText.isNullOrBlank()
 
-        if (!hasGroups && !hasOpaque && !hasRaw) {
+        if (!hasGroups && !hasOpaque) {
             binding.cardSpecificMetrics.visibility = View.GONE
             return
         }
@@ -272,46 +418,12 @@ class LampDetailFragment : Fragment() {
             )
 
             group.items.forEachIndexed { idx, item ->
-                val rowBinding = ItemSpecificMetricRowBinding.inflate(
-                    inflater,
-                    groupBinding.containerMetricItems,
-                    false,
+                bindMetricRow(
+                    inflater = inflater,
+                    container = groupBinding.containerMetricItems,
+                    item = item,
+                    showDivider = idx != group.items.lastIndex,
                 )
-                rowBinding.ivMetricRowIcon.setImageResource(resolveMetricIconRes(item.icon))
-                val toneColor = resolveToneColor(item.tone)
-                val iconTintColor = if (item.tone == MetricTone.DEFAULT) {
-                    ContextCompat.getColor(requireContext(), R.color.text_secondary)
-                } else {
-                    toneColor
-                }
-                ImageViewCompat.setImageTintList(
-                    rowBinding.ivMetricRowIcon,
-                    ColorStateList.valueOf(iconTintColor),
-                )
-                rowBinding.tvMetricLabel.text = item.label
-                rowBinding.tvMetricValue.text = item.value
-                rowBinding.tvMetricValue.setTextColor(toneColor)
-
-                if (!item.secondaryNote.isNullOrBlank()) {
-                    rowBinding.tvMetricSecondary.visibility = View.VISIBLE
-                    rowBinding.tvMetricSecondary.text = item.secondaryNote
-                } else {
-                    rowBinding.tvMetricSecondary.visibility = View.GONE
-                }
-
-                val ratio = item.progressRatio
-                if (ratio != null) {
-                    rowBinding.progressMetricRatio.visibility = View.VISIBLE
-                    rowBinding.progressMetricRatio.progress = (ratio * 1000f).roundToInt().coerceIn(0, 1000)
-                    rowBinding.progressMetricRatio.setIndicatorColor(toneColor)
-                } else {
-                    rowBinding.progressMetricRatio.visibility = View.GONE
-                }
-
-                rowBinding.dividerMetricRow.visibility =
-                    if (idx == group.items.lastIndex) View.GONE else View.VISIBLE
-
-                groupBinding.containerMetricItems.addView(rowBinding.root)
             }
 
             binding.containerSpecificGroups.addView(groupBinding.root)
@@ -323,19 +435,53 @@ class LampDetailFragment : Fragment() {
         } else {
             binding.tvOpaquePayloadHex.visibility = View.GONE
         }
+    }
 
-        if (hasRaw) {
-            binding.btnToggleRawCfs.visibility = View.VISIBLE
-            binding.tvRawCfsBody.text = reportUi.rawReportText
-            updateRawCfsExpansionUi()
+    private fun bindMetricRow(
+        inflater: LayoutInflater,
+        container: ViewGroup,
+        item: SpecificMetricItemUi,
+        showDivider: Boolean,
+    ) {
+        val rowBinding = ItemSpecificMetricRowBinding.inflate(inflater, container, false)
+        rowBinding.ivMetricRowIcon.setImageResource(resolveMetricIconRes(item.icon))
+        val toneColor = resolveToneColor(item.tone)
+        val iconTintColor = if (item.tone == MetricTone.DEFAULT) {
+            ContextCompat.getColor(requireContext(), R.color.text_secondary)
         } else {
-            binding.btnToggleRawCfs.visibility = View.GONE
-            binding.tvRawCfsBody.visibility = View.GONE
+            toneColor
         }
+        ImageViewCompat.setImageTintList(
+            rowBinding.ivMetricRowIcon,
+            ColorStateList.valueOf(iconTintColor),
+        )
+        rowBinding.tvMetricLabel.text = item.label
+        rowBinding.tvMetricValue.text = item.value
+        rowBinding.tvMetricValue.setTextColor(toneColor)
+
+        if (!item.secondaryNote.isNullOrBlank()) {
+            rowBinding.tvMetricSecondary.visibility = View.VISIBLE
+            rowBinding.tvMetricSecondary.text = item.secondaryNote
+        } else {
+            rowBinding.tvMetricSecondary.visibility = View.GONE
+        }
+
+        val ratio = item.progressRatio
+        if (ratio != null) {
+            rowBinding.progressMetricRatio.visibility = View.VISIBLE
+            rowBinding.progressMetricRatio.progress = (ratio * 1000f).roundToInt().coerceIn(0, 1000)
+            rowBinding.progressMetricRatio.setIndicatorColor(toneColor)
+        } else {
+            rowBinding.progressMetricRatio.visibility = View.GONE
+        }
+
+        rowBinding.dividerMetricRow.visibility = if (showDivider) View.VISIBLE else View.GONE
+        container.addView(rowBinding.root)
     }
 
     private fun renderInstallationProfile(reportUi: LampDetailReportUi) {
-        if (reportUi.installationProfile.isEmpty()) {
+        val hasRaw = !reportUi.rawReportText.isNullOrBlank()
+        if (reportUi.installationProfile.isEmpty() && !hasRaw) {
             binding.cardInstallationProfile.visibility = View.GONE
             return
         }
@@ -363,6 +509,15 @@ class LampDetailFragment : Fragment() {
             rowBinding.dividerSpecRow.visibility =
                 if (idx == reportUi.installationProfile.lastIndex) View.GONE else View.VISIBLE
             binding.containerInstallationProfile.addView(rowBinding.root)
+        }
+
+        if (hasRaw) {
+            binding.btnToggleRawCfs.visibility = View.VISIBLE
+            binding.tvRawCfsBody.text = reportUi.rawReportText
+            updateRawCfsExpansionUi()
+        } else {
+            binding.btnToggleRawCfs.visibility = View.GONE
+            binding.tvRawCfsBody.visibility = View.GONE
         }
     }
 

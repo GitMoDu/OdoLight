@@ -31,9 +31,14 @@ enum class LampType(
 }
 
 sealed interface DecodedInstallationMetrics {
-    /** Auto-descriptive CompactFieldStream v1 document tree. */
+    /** Auto-descriptive CompactFieldStream v1 document tree (OdoLight odometry report). */
     data class CfsDocumentMetrics(
         val document: CompactFieldStreamDocument,
+    ) : DecodedInstallationMetrics
+
+    /** Inertia CompactFieldStream v1 Boot/Diagnostic ErrorReport (`0x9284FC9C`). */
+    data class CfsErrorReportMetrics(
+        val report: CfsErrorReport,
     ) : DecodedInstallationMetrics
 
     /** Fallback when installation payload is opaque bytes. */
@@ -54,6 +59,9 @@ object InstallationRecordFormats {
     /** Auto-descriptive CompactFieldStream document format ID. */
     const val CFS_DOCUMENT_V1: Int = 0xCF50
 
+    /** Inertia CompactFieldStream ErrorReport v1 (`Id.Code = 0x9284FC9C`). */
+    const val CFS_ERROR_REPORT_V1: Int = 0xCF5E
+
     fun formatHex(recordFormat: Int): String =
         "0x%04X".format(recordFormat and 0xFFFF)
 }
@@ -61,22 +69,30 @@ object InstallationRecordFormats {
 object InstallationReportCodec {
     /**
      * Decodes an installation payload as a CompactFieldStream (CFS) document,
-     * falling back to [DecodedInstallationMetrics.RawPayload] when opaque.
+     * recognizing Inertia [CfsErrorReport] documents before generic OdoLight CFS documents,
+     * and falling back to [DecodedInstallationMetrics.RawPayload] when opaque.
      */
     fun decode(payload: ByteArray): DecodedInstallationMetrics {
         if (payload.isEmpty()) return DecodedInstallationMetrics.RawPayload(payload)
 
         val cfsDoc = OdoLightCfsReportDecoder.decode(payload)
-        return if (cfsDoc != null) {
-            DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
-        } else {
-            DecodedInstallationMetrics.RawPayload(payload)
+        if (cfsDoc != null) {
+            val errorReport = CfsErrorReport.fromDocument(cfsDoc)
+            if (errorReport != null) {
+                return DecodedInstallationMetrics.CfsErrorReportMetrics(errorReport)
+            }
+            return DecodedInstallationMetrics.CfsDocumentMetrics(cfsDoc)
         }
+        return DecodedInstallationMetrics.RawPayload(payload)
     }
 
     fun encode(metrics: DecodedInstallationMetrics): ByteArray = when (metrics) {
         is DecodedInstallationMetrics.CfsDocumentMetrics -> {
             OdoLightCfsReportEncoder.encodeDocument(metrics.document)
+        }
+
+        is DecodedInstallationMetrics.CfsErrorReportMetrics -> {
+            OdoLightCfsReportEncoder.encodeDocument(metrics.report.document)
         }
 
         is DecodedInstallationMetrics.RawPayload -> metrics.bytes.copyOf()
@@ -209,6 +225,7 @@ object OdoLightCfsReportEncoder {
         controlFlags: Long = ControlFlag.NONE,
         sensorFlags: Long = SensorFlag.NONE,
         activeSeconds: ULong? = null,
+        modeDurations: List<Pair<LightModeEnum, ULong>> = emptyList(),
         presenceCount: ULong? = null,
         controllerExtraWriter: (CompactFieldStreamEncoder.() -> Unit)? = null,
     ): ByteArray {
@@ -282,9 +299,17 @@ object OdoLightCfsReportEncoder {
             )
         }
 
-        activeSeconds?.let {
+        if (activeSeconds != null || modeDurations.isNotEmpty()) {
             encoder.beginStructure(CfsConcept.LIGHT)
-            encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, it)
+            activeSeconds?.let {
+                encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, it)
+            }
+            for ((mode, duration) in modeDurations) {
+                encoder.beginStructure(CfsConcept.MODE)
+                encoder.writeUnsigned(CfsNumeric.CODE, mode.code.toULong())
+                encoder.writeUnsigned(CfsNumeric.DURATION_SECONDS, duration)
+                encoder.endStructure()
+            }
             encoder.endStructure()
         }
         presenceCount?.let {

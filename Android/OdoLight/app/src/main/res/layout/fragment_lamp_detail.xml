@@ -145,7 +145,7 @@
                             tools:text="CRC OK" />
                     </LinearLayout>
 
-                    <!-- 2x2 Common Odometry KPI Tiles -->
+                    <!-- 1x2 Headline Odometry KPI Tiles (Uptime + Active/Off split) -->
                     <LinearLayout
                         android:id="@+id/layout_odometry_kpis"
                         android:layout_width="match_parent"
@@ -161,7 +161,7 @@
 
                             <LinearLayout
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="match_parent"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_metric_tile"
@@ -190,11 +190,22 @@
                                     android:textSize="18sp"
                                     android:textStyle="bold"
                                     tools:text="7d 0h" />
+
+                                <TextView
+                                    android:id="@+id/tv_kpi_uptime_subtitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textColor="@color/text_muted"
+                                    android:textSize="11sp"
+                                    android:visibility="gone"
+                                    tools:text="Since 2026-10-31"
+                                    tools:visibility="visible" />
                             </LinearLayout>
 
                             <LinearLayout
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="match_parent"
                                 android:layout_marginStart="6dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_metric_tile"
@@ -202,102 +213,100 @@
                                 android:padding="12dp">
 
                                 <TextView
-                                    android:id="@+id/tv_kpi_boots_label"
+                                    android:id="@+id/tv_kpi_secondary_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:drawablePadding="6dp"
                                     android:gravity="center_vertical"
                                     android:letterSpacing="0.06"
-                                    android:text="@string/detail_kpi_boots"
+                                    android:text="@string/detail_kpi_active"
                                     android:textColor="@color/text_muted"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
 
                                 <TextView
-                                    android:id="@+id/tv_kpi_boots"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFamily="monospace"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold"
-                                    tools:text="12" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:baselineAligned="false"
-                            android:orientation="horizontal">
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginEnd="6dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_metric_tile"
-                                android:orientation="vertical"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:id="@+id/tv_kpi_started_label"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:drawablePadding="6dp"
-                                    android:gravity="center_vertical"
-                                    android:letterSpacing="0.06"
-                                    android:text="@string/detail_kpi_started"
-                                    android:textColor="@color/text_muted"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/tv_kpi_start_date"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:fontFamily="monospace"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold"
-                                    tools:text="2026-10-31" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_metric_tile"
-                                android:orientation="vertical"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:id="@+id/tv_kpi_fourth_label"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:drawablePadding="6dp"
-                                    android:gravity="center_vertical"
-                                    android:letterSpacing="0.06"
-                                    android:textColor="@color/text_muted"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold"
-                                    tools:text="AVG / BOOT" />
-
-                                <TextView
-                                    android:id="@+id/tv_kpi_fourth_value"
+                                    android:id="@+id/tv_kpi_secondary_value"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="4dp"
                                     android:fontFamily="monospace"
                                     android:textColor="@color/accent_green"
-                                    android:textSize="15sp"
+                                    android:textSize="18sp"
                                     android:textStyle="bold"
-                                    tools:text="14h 0m" />
+                                    tools:text="1d 18h" />
+
+                                <TextView
+                                    android:id="@+id/tv_kpi_secondary_subtitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="11sp"
+                                    android:visibility="gone"
+                                    tools:text="25.0% active • 75.0% off"
+                                    tools:visibility="visible" />
+
+                                <com.google.android.material.progressindicator.LinearProgressIndicator
+                                    android:id="@+id/progress_kpi_active"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:max="1000"
+                                    android:visibility="gone"
+                                    app:indicatorColor="@color/accent_green"
+                                    app:trackColor="@color/stroke_subtle"
+                                    app:trackCornerRadius="4dp"
+                                    app:trackThickness="4dp"
+                                    tools:progress="250"
+                                    tools:visibility="visible" />
                             </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- Active Light Modes breakdown nested under Active KPI -->
+                        <LinearLayout
+                            android:id="@+id/layout_odometry_modes"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:orientation="vertical"
+                            android:visibility="gone"
+                            tools:visibility="visible">
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="@color/divider_subtle" />
+
+                            <TextView
+                                android:id="@+id/tv_odometry_modes_header"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:layout_marginBottom="4dp"
+                                android:drawablePadding="6dp"
+                                android:gravity="center_vertical"
+                                android:letterSpacing="0.06"
+                                android:text="@string/detail_odometry_active_modes"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <LinearLayout
+                                android:id="@+id/container_odometry_modes"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical" />
+
+                            <TextView
+                                android:id="@+id/tv_odometry_inactive_note"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp"
+                                android:visibility="gone"
+                                tools:text="Off 4d 21h 36m (70.0%) • Standby 8h 24m (5.0%)"
+                                tools:visibility="visible" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -379,35 +388,6 @@
                         android:textSize="12sp"
                         android:visibility="gone"
                         tools:text="01 02 03 04" />
-
-                    <!-- Optional collapsible raw CFS debug view (collapsed by default) -->
-                    <TextView
-                        android:id="@+id/btn_toggle_raw_cfs"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="?attr/selectableItemBackground"
-                        android:paddingVertical="4dp"
-                        android:text="@string/detail_inspect_raw_show"
-                        android:textColor="@color/text_muted"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-
-                    <TextView
-                        android:id="@+id/tv_raw_cfs_body"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_metric_tile"
-                        android:fontFamily="monospace"
-                        android:lineSpacingExtra="3dp"
-                        android:padding="10dp"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp"
-                        android:visibility="gone"
-                        tools:text="CFS v1\n  Odometer { ... }" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -466,6 +446,35 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:orientation="vertical" />
+
+                    <!-- Optional collapsible raw CFS debug view (collapsed by default) -->
+                    <TextView
+                        android:id="@+id/btn_toggle_raw_cfs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:paddingVertical="4dp"
+                        android:text="@string/detail_inspect_raw_show"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
+
+                    <TextView
+                        android:id="@+id/tv_raw_cfs_body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_metric_tile"
+                        android:fontFamily="monospace"
+                        android:lineSpacingExtra="3dp"
+                        android:padding="10dp"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp"
+                        android:visibility="gone"
+                        tools:text="CFS v1\n  Odometer { ... }" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -509,6 +518,184 @@
                     android:text="No odometry captures yet.\nOpen the Optical Scanner and trigger this lamp's optical output."
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Extra Boot Error Diagnostic Card at the end (collapsed by default; tap to inspect) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_boot_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/surface_card"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/accent_coral"
+                app:strokeWidth="1dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/layout_boot_error_header"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_boot_error_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:drawablePadding="6dp"
+                                android:gravity="center_vertical"
+                                android:text="@string/detail_section_boot_error"
+                                android:textColor="@color/accent_coral"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_boot_error_captured_at"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp"
+                                tools:text="Captured 2026-12-31 22:15" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_boot_error_toggle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_chip"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="3dp"
+                            android:text="@string/detail_boot_error_show"
+                            android:textColor="@color/accent_coral"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layout_boot_error_details"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="16dp"
+                        android:paddingBottom="16dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@color/accent_coral_bg"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tv_boot_error_headline"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold"
+                                    tools:text="Storage init failed" />
+
+                                <TextView
+                                    android:id="@+id/tv_boot_error_badge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:background="@drawable/bg_pill_chip"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:textColor="@color/accent_coral"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold"
+                                    tools:text="FW v1.2.0" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_boot_error_reset_cause"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp"
+                                android:visibility="gone"
+                                tools:text="Reset cause: Brown-out"
+                                tools:visibility="visible" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_boot_error_logs"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/bg_metric_tile"
+                            android:fontFamily="monospace"
+                            android:lineSpacingExtra="3dp"
+                            android:padding="10dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:visibility="gone"
+                            tools:text="[ERROR] [0x1A2B3C4D:0] Code(12) Val(3)"
+                            tools:visibility="visible" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:layout_weight="1"
+                                android:text="@string/detail_boot_error_autoclear_hint"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_copy_boot_error"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="12dp"
+                                android:text="@string/action_copy_diagnostic"
+                                android:textColor="@color/accent_coral"
+                                android:textSize="12sp"
+                                app:strokeColor="@color/accent_coral" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
         </LinearLayout>

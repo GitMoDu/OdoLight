@@ -12,8 +12,14 @@
     <string name="detail_section_installation_profile">Installation Profile</string>
     <string name="detail_section_capture_history">Capture History</string>
     <string name="detail_kpi_uptime">UPTIME</string>
-    <string name="detail_kpi_boots">BOOTS</string>
-    <string name="detail_kpi_started">STARTED</string>
+    <string name="detail_kpi_active">ACTIVE</string>
+    <string name="detail_odometry_active_modes">ACTIVE MODES</string>
     <string name="detail_inspect_raw_show">Inspect Raw CFS Report ▾</string>
     <string name="detail_inspect_raw_hide">Hide Raw CFS Report ▴</string>
+    <string name="detail_section_boot_error">Boot Error</string>
+    <string name="detail_boot_error_show">Details ▾</string>
+    <string name="detail_boot_error_hide">Hide ▴</string>
+    <string name="detail_boot_error_autoclear_hint">Clears automatically on next healthy scan</string>
+    <string name="action_copy_diagnostic">Copy</string>
+    <string name="toast_diagnostic_copied">Diagnostic copied to clipboard</string>
 </resources>

@@ -5,6 +5,7 @@ import com.dogecoding.android_embedded.inertia.components.compact_field_stream.C
 import com.dogecoding.android_embedded.inertia.components.compact_field_stream.CompactFieldStreamDocument
 import com.dogecoding.odolight.data.LampDetail
 import com.dogecoding.odolight.data.db.OdometryCaptureEntity
+import com.dogecoding.odolight.protocol.CfsErrorReportFormatter
 import com.dogecoding.odolight.protocol.ColorCapabilityEnum
 import com.dogecoding.odolight.protocol.ControlFlag
 import com.dogecoding.odolight.protocol.DecodedInstallationMetrics
@@ -13,6 +14,7 @@ import com.dogecoding.odolight.protocol.InstallationReportCodec
 import com.dogecoding.odolight.protocol.InstallationReportMetadata
 import com.dogecoding.odolight.protocol.LampFixtureEnum
 import com.dogecoding.odolight.protocol.LampLayoutEnum
+import com.dogecoding.odolight.protocol.LightModeEnum
 import com.dogecoding.odolight.protocol.OdoLightCfsReportDecoder
 import com.dogecoding.odolight.protocol.PlaceContextEnum
 import com.dogecoding.odolight.protocol.SensorFlag
@@ -47,14 +49,25 @@ enum class MetricIcon {
     COUNTER,
 }
 
+data class LightActivitySummaryUi(
+    val activeDurationText: String,
+    val activePercentText: String?,
+    val activeRatio: Float?,
+    val activeModes: List<SpecificMetricItemUi>,
+    val inactiveNote: String? = null,
+)
+
 data class CommonOdometryUi(
     val hasParsedBase: Boolean,
     val uptimeText: String,
-    val bootsText: String,
-    val startDateText: String,
-    val fourthTileLabel: String,
-    val fourthTileValue: String,
-    val fourthTileIcon: MetricIcon,
+    val uptimeSubtitle: String?,
+    val secondaryTileLabel: String,
+    val secondaryTileValue: String,
+    val secondaryTileSubtitle: String?,
+    val secondaryTileProgress: Float?,
+    val secondaryTileIcon: MetricIcon,
+    val secondaryTileTone: MetricTone,
+    val lightActivity: LightActivitySummaryUi?,
     val statusBadgeText: String,
     val statusTone: MetricTone,
     val capturedAtEpochMs: Long,
@@ -89,8 +102,19 @@ data class SpecificMetricGroupUi(
     val icon: MetricIcon = MetricIcon.COUNTER,
 )
 
+data class ActiveBootErrorUi(
+    val capturedAtEpochMs: Long,
+    val headline: String,
+    val resetCauseLabel: String?,
+    val firmwareBadge: String,
+    val logEntriesBlock: String?,
+    val copyableDiagnostic: String,
+    val linkCrcValid: Boolean,
+)
+
 data class LampDetailReportUi(
     val commonOdometry: CommonOdometryUi?,
+    val activeBootError: ActiveBootErrorUi? = null,
     val installationProfile: List<SpecRowUi>,
     val installationIdBadge: String?,
     val specificGroups: List<SpecificMetricGroupUi>,
@@ -127,12 +151,31 @@ object LampReportUiParser {
         val cfsDoc = (decoded as? DecodedInstallationMetrics.CfsDocumentMetrics)?.document
         val cfsMeta = cfsDoc?.let { OdoLightCfsReportDecoder.extractMetadata(it) }
 
+        val uptimeSeconds = latest?.upTimeSeconds?.takeIf { it > 0L }?.toULong()
+        val hasPresenceSensor = SensorFlag.hasMotionOrPresence(cfsMeta?.sensorFlags ?: SensorFlag.NONE)
+
+        val extractedTelemetry = if (cfsDoc != null) {
+            extractTelemetry(
+                document = cfsDoc,
+                uptimeSeconds = uptimeSeconds,
+                hasPresenceSensor = hasPresenceSensor,
+            )
+        } else {
+            ExtractedTelemetry(lightActivity = null, specificGroups = emptyList())
+        }
+
+        val odometryCaptureCount = detail.captures.count { !it.isErrorReport }
         val commonOdometry = latest?.let { capture ->
             buildCommonOdometry(
                 capture = capture,
-                totalCaptureCount = detail.captures.size,
+                totalCaptureCount = odometryCaptureCount,
                 payloadBytes = payloadBytes,
+                lightActivity = extractedTelemetry.lightActivity,
             )
+        }
+
+        val activeBootError = detail.activeErrorCapture?.let { errorCapture ->
+            buildActiveBootErrorUi(lampName = lamp.name, capture = errorCapture)
         }
 
         val heroMeta = LampMetaFeaturesFormatter.resolve(lamp, decoded)
@@ -146,19 +189,6 @@ object LampReportUiParser {
             latestCapture = latest,
         )
 
-        val uptimeSeconds = latest?.upTimeSeconds?.takeIf { it > 0L }?.toULong()
-        val hasPresenceSensor = SensorFlag.hasMotionOrPresence(cfsMeta?.sensorFlags ?: SensorFlag.NONE)
-
-        val specificGroups = if (cfsDoc != null) {
-            extractSpecificMetricGroups(
-                document = cfsDoc,
-                uptimeSeconds = uptimeSeconds,
-                hasPresenceSensor = hasPresenceSensor,
-            )
-        } else {
-            emptyList()
-        }
-
         val opaqueHex = if (decoded is DecodedInstallationMetrics.RawPayload && decoded.bytes.isNotEmpty()) {
             decoded.bytes.joinToString(" ") { b ->
                 String.format(Locale.US, "%02X", b.toInt() and 0xFF)
@@ -169,9 +199,10 @@ object LampReportUiParser {
 
         return LampDetailReportUi(
             commonOdometry = commonOdometry,
+            activeBootError = activeBootError,
             installationProfile = installationProfile,
             installationIdBadge = lamp.formattedInstallationId() ?: cfsMeta?.installationIdHex,
-            specificGroups = specificGroups,
+            specificGroups = extractedTelemetry.specificGroups,
             cfsVersionLabel = cfsDoc?.let { "CFS v${it.version}" },
             rawReportText = cfsDoc?.formatPretty(),
             opaquePayloadHex = opaqueHex,
@@ -179,22 +210,96 @@ object LampReportUiParser {
         )
     }
 
+    private fun buildActiveBootErrorUi(
+        lampName: String,
+        capture: OdometryCaptureEntity,
+    ): ActiveBootErrorUi {
+        val decoded = InstallationReportCodec.decode(capture.installationPayloadBytes())
+        if (decoded is DecodedInstallationMetrics.CfsErrorReportMetrics) {
+            val report = decoded.report
+            val bootLabel = report.errorInfo?.bootLabel
+            val resetLabel = report.errorInfo?.resetLabel
+            val fwBadge = CfsErrorReportFormatter.formatFirmwareLabel(report.firmwareVersion)
+                ?.let { "FW $it" }
+                ?: if (capture.linkCrcValid) "ERROR" else "CRC WARN"
+            return ActiveBootErrorUi(
+                capturedAtEpochMs = capture.capturedAtEpochMs,
+                headline = CfsErrorReportFormatter.headline(report),
+                resetCauseLabel = if (bootLabel != null && resetLabel != null) "Reset cause: $resetLabel" else null,
+                firmwareBadge = fwBadge,
+                logEntriesBlock = CfsErrorReportFormatter.formatLogEntriesBlock(report),
+                copyableDiagnostic = CfsErrorReportFormatter.formatCopyableDiagnostic(
+                    report = report,
+                    lampName = lampName,
+                    linkCrcValid = capture.linkCrcValid,
+                ),
+                linkCrcValid = capture.linkCrcValid,
+            )
+        }
+
+        val fallbackHeadline = capture.errorLog?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: if (capture.errorCode != 0) "Boot Error #${capture.errorCode}" else "Boot Error Report"
+        val fallbackDetails = capture.errorLog?.lineSequence()?.drop(1)?.joinToString("\n")?.takeIf { it.isNotBlank() }
+        return ActiveBootErrorUi(
+            capturedAtEpochMs = capture.capturedAtEpochMs,
+            headline = fallbackHeadline,
+            resetCauseLabel = null,
+            firmwareBadge = if (capture.linkCrcValid) "ERROR" else "CRC WARN",
+            logEntriesBlock = fallbackDetails,
+            copyableDiagnostic = capture.errorLog ?: fallbackHeadline,
+            linkCrcValid = capture.linkCrcValid,
+        )
+    }
+
     /**
      * Produces a concise single-line summary of installation-specific metrics for capture history rows
-     * (e.g., `"Light: 1d 8h 54m active • 148 triggers"`), replacing raw `"CFS Doc v1 (N nodes)"` labels.
+     * (e.g., `"Active 1d 8h 54m (19.6%) • Detections: 148"`), replacing raw `"CFS Doc v1 (N nodes)"` labels.
      */
     fun summarizeCaptureSpecifics(
         capture: OdometryCaptureEntity,
         decoded: DecodedInstallationMetrics,
     ): String? {
         return when (decoded) {
+            is DecodedInstallationMetrics.CfsErrorReportMetrics -> {
+                CfsErrorReportFormatter.formatOneLineSummary(decoded.report)
+            }
+
             is DecodedInstallationMetrics.CfsDocumentMetrics -> {
                 val cfsMeta = OdoLightCfsReportDecoder.extractMetadata(decoded.document)
-                val groups = extractSpecificMetricGroups(
+                val extracted = extractTelemetry(
                     document = decoded.document,
                     uptimeSeconds = capture.upTimeSeconds.takeIf { it > 0L }?.toULong(),
                     hasPresenceSensor = SensorFlag.hasMotionOrPresence(cfsMeta?.sensorFlags ?: SensorFlag.NONE),
                 )
+                val light = extracted.lightActivity
+                val groups = extracted.specificGroups
+
+                if (light != null) {
+                    val parts = mutableListOf<String>()
+                    val pctSuffix = light.activeRatio?.let {
+                        String.format(Locale.US, " (%.1f%%)", it * 100f)
+                    }.orEmpty()
+                    parts += "Active ${light.activeDurationText}$pctSuffix"
+
+                    if (light.activeModes.isNotEmpty()) {
+                        light.activeModes.take(2).forEach { mode ->
+                            parts += "${mode.label}: ${mode.value}"
+                        }
+                        if (groups.isNotEmpty()) {
+                            parts += "+${groups.size} more"
+                        }
+                    } else if (groups.isNotEmpty()) {
+                        val firstItem = groups.first().items.firstOrNull()
+                        if (firstItem != null) {
+                            parts += "${firstItem.label}: ${firstItem.value}"
+                        }
+                        if (groups.size > 1) {
+                            parts += "+${groups.size - 1} more"
+                        }
+                    }
+                    return parts.joinToString(" • ")
+                }
+
                 if (groups.isEmpty()) {
                     return null
                 }
@@ -216,6 +321,7 @@ object LampReportUiParser {
         capture: OdometryCaptureEntity,
         totalCaptureCount: Int,
         payloadBytes: ByteArray,
+        lightActivity: LightActivitySummaryUi?,
     ): CommonOdometryUi {
         val crcOk = capture.linkCrcValid && capture.recordChecksumValid
         val (badgeText, badgeTone) = when {
@@ -238,11 +344,14 @@ object LampReportUiParser {
             return CommonOdometryUi(
                 hasParsedBase = false,
                 uptimeText = "—",
-                bootsText = "—",
-                startDateText = "—",
-                fourthTileLabel = "CAPTURES",
-                fourthTileValue = integerFormatter.format(totalCaptureCount),
-                fourthTileIcon = MetricIcon.COUNTER,
+                uptimeSubtitle = null,
+                secondaryTileLabel = "CAPTURES",
+                secondaryTileValue = integerFormatter.format(totalCaptureCount),
+                secondaryTileSubtitle = null,
+                secondaryTileProgress = null,
+                secondaryTileIcon = MetricIcon.COUNTER,
+                secondaryTileTone = MetricTone.DEFAULT,
+                lightActivity = null,
                 statusBadgeText = badgeText,
                 statusTone = badgeTone,
                 capturedAtEpochMs = capture.capturedAtEpochMs,
@@ -251,28 +360,57 @@ object LampReportUiParser {
         }
 
         val uptimeText = formatDurationSeconds(capture.upTimeSeconds.coerceAtLeast(0L).toULong())
-        val bootsText = integerFormatter.format(capture.bootCounter.coerceAtLeast(0L))
-        val startDateText = capture.startDateIso?.takeIf { it.isNotBlank() } ?: "—"
+        val startDate = capture.startDateIso?.takeIf { it.isNotBlank() }
 
-        val (fourthLabel, fourthValue, fourthIcon) = if (capture.bootCounter > 0L && capture.upTimeSeconds > 0L) {
-            val avgSeconds = (capture.upTimeSeconds / capture.bootCounter).toULong()
-            Triple("AVG / BOOT", formatDurationSeconds(avgSeconds), MetricIcon.UPTIME)
+        return if (lightActivity != null) {
+            CommonOdometryUi(
+                hasParsedBase = true,
+                uptimeText = uptimeText,
+                uptimeSubtitle = startDate?.let { "Since $it" },
+                secondaryTileLabel = "ACTIVE",
+                secondaryTileValue = lightActivity.activeDurationText,
+                secondaryTileSubtitle = lightActivity.activePercentText,
+                secondaryTileProgress = lightActivity.activeRatio,
+                secondaryTileIcon = MetricIcon.LIGHT,
+                secondaryTileTone = MetricTone.GREEN,
+                lightActivity = lightActivity,
+                statusBadgeText = badgeText,
+                statusTone = badgeTone,
+                capturedAtEpochMs = capture.capturedAtEpochMs,
+            )
+        } else if (startDate != null) {
+            CommonOdometryUi(
+                hasParsedBase = true,
+                uptimeText = uptimeText,
+                uptimeSubtitle = null,
+                secondaryTileLabel = "STARTED",
+                secondaryTileValue = startDate,
+                secondaryTileSubtitle = null,
+                secondaryTileProgress = null,
+                secondaryTileIcon = MetricIcon.CALENDAR,
+                secondaryTileTone = MetricTone.DEFAULT,
+                lightActivity = null,
+                statusBadgeText = badgeText,
+                statusTone = badgeTone,
+                capturedAtEpochMs = capture.capturedAtEpochMs,
+            )
         } else {
-            Triple("CAPTURES", integerFormatter.format(totalCaptureCount), MetricIcon.COUNTER)
+            CommonOdometryUi(
+                hasParsedBase = true,
+                uptimeText = uptimeText,
+                uptimeSubtitle = null,
+                secondaryTileLabel = "CAPTURES",
+                secondaryTileValue = integerFormatter.format(totalCaptureCount),
+                secondaryTileSubtitle = null,
+                secondaryTileProgress = null,
+                secondaryTileIcon = MetricIcon.COUNTER,
+                secondaryTileTone = MetricTone.DEFAULT,
+                lightActivity = null,
+                statusBadgeText = badgeText,
+                statusTone = badgeTone,
+                capturedAtEpochMs = capture.capturedAtEpochMs,
+            )
         }
-
-        return CommonOdometryUi(
-            hasParsedBase = true,
-            uptimeText = uptimeText,
-            bootsText = bootsText,
-            startDateText = startDateText,
-            fourthTileLabel = fourthLabel,
-            fourthTileValue = fourthValue,
-            fourthTileIcon = fourthIcon,
-            statusBadgeText = badgeText,
-            statusTone = badgeTone,
-            capturedAtEpochMs = capture.capturedAtEpochMs,
-        )
     }
 
     private fun buildInstallationProfile(
@@ -347,6 +485,13 @@ object LampReportUiParser {
         cfsMeta?.firmwareVersionLabel?.let { fwLabel ->
             rows += SpecRowUi("Firmware", fwLabel, MetricIcon.HARDWARE)
         }
+        if (latestCapture != null && (latestCapture.bootCounter > 0L || latestCapture.upTimeSeconds > 0L)) {
+            rows += SpecRowUi(
+                label = "Boots",
+                value = integerFormatter.format(latestCapture.bootCounter.coerceAtLeast(0L)),
+                icon = MetricIcon.BOOTS,
+            )
+        }
         val opticalProfile = lamp.resolvedOpticalProfile()
         val opticalScanValue = if (opticalProfile != null) {
             "${lamp.resolvedBlobLayout().displayName} · ${opticalProfile.label}"
@@ -367,18 +512,27 @@ object LampReportUiParser {
         return rows
     }
 
+    private data class ExtractedTelemetry(
+        val lightActivity: LightActivitySummaryUi?,
+        val specificGroups: List<SpecificMetricGroupUi>,
+    )
+
+    private class LightActivitySlot {
+        var value: LightActivitySummaryUi? = null
+    }
+
     /**
-     * Walks the CFS document tree and extracts all installation-specific telemetry structures
-     * and metrics beyond the common header (`Id`, `Installation` identity/flags, hardware metadata
-     * enum codes, and `Odometer` base uptime/boots/startDate).
+     * Walks the CFS document tree and extracts promoted light activity (for the Odometry card)
+     * plus all remaining installation-specific telemetry structures beyond common header fields.
      */
-    internal fun extractSpecificMetricGroups(
+    private fun extractTelemetry(
         document: CompactFieldStreamDocument,
         uptimeSeconds: ULong?,
         hasPresenceSensor: Boolean,
-    ): List<SpecificMetricGroupUi> {
+    ): ExtractedTelemetry {
         val groups = mutableListOf<SpecificMetricGroupUi>()
         val ungroupedRootItems = mutableListOf<SpecificMetricItemUi>()
+        val lightActivitySlot = LightActivitySlot()
 
         for (node in document.children) {
             when (node) {
@@ -387,6 +541,7 @@ object LampReportUiParser {
                         structure = node,
                         uptimeSeconds = uptimeSeconds,
                         hasPresenceSensor = hasPresenceSensor,
+                        lightActivitySlot = lightActivitySlot,
                         outGroups = groups,
                     )
                 }
@@ -410,13 +565,17 @@ object LampReportUiParser {
             )
         }
 
-        return groups
+        return ExtractedTelemetry(
+            lightActivity = lightActivitySlot.value,
+            specificGroups = groups,
+        )
     }
 
     private fun processRootStructure(
         structure: CompactFieldStreamDocument.CfsNode.Structure,
         uptimeSeconds: ULong?,
         hasPresenceSensor: Boolean,
+        lightActivitySlot: LightActivitySlot,
         outGroups: MutableList<SpecificMetricGroupUi>,
     ) {
         val concept = structure.concept
@@ -565,6 +724,7 @@ object LampReportUiParser {
                     children = remaining,
                     uptimeSeconds = uptimeSeconds,
                     hasPresenceSensor = hasPresenceSensor,
+                    lightActivitySlot = lightActivitySlot,
                     outGroups = outGroups,
                 )
             }
@@ -579,9 +739,16 @@ object LampReportUiParser {
             children = structure.children,
             uptimeSeconds = uptimeSeconds,
             hasPresenceSensor = hasPresenceSensor,
+            lightActivitySlot = lightActivitySlot,
             outGroups = outGroups,
         )
     }
+
+    private data class LightModeDurationEntry(
+        val code: Int,
+        val durationSeconds: ULong,
+        val index: Int?,
+    )
 
     private fun collectStructureGroups(
         title: String,
@@ -589,15 +756,40 @@ object LampReportUiParser {
         children: List<CompactFieldStreamDocument.CfsNode>,
         uptimeSeconds: ULong?,
         hasPresenceSensor: Boolean,
+        lightActivitySlot: LightActivitySlot? = null,
         outGroups: MutableList<SpecificMetricGroupUi>,
     ) {
         val directItems = mutableListOf<SpecificMetricItemUi>()
         val nestedStructures = mutableListOf<CompactFieldStreamDocument.CfsNode.Structure>()
+        val lightModeEntries = mutableListOf<LightModeDurationEntry>()
+        var directDurationSeconds: ULong? = null
+        val promoteLightToOdometry = concept == CfsConcept.LIGHT &&
+            lightActivitySlot != null &&
+            lightActivitySlot.value == null
 
         for (child in children) {
             if (child is CompactFieldStreamDocument.CfsNode.Structure) {
-                nestedStructures += child
+                val parsedMode = if (concept == CfsConcept.LIGHT && child.concept == CfsConcept.MODE) {
+                    parseLightModeDurationEntry(child)
+                } else {
+                    null
+                }
+                if (parsedMode != null) {
+                    lightModeEntries += parsedMode
+                } else {
+                    nestedStructures += child
+                }
             } else {
+                if (concept == CfsConcept.LIGHT &&
+                    child is CompactFieldStreamDocument.CfsNode.Numeric &&
+                    child.code == CfsNumeric.DURATION_SECONDS.code &&
+                    directDurationSeconds == null
+                ) {
+                    directDurationSeconds = child.asUnsigned() ?: 0uL
+                    if (promoteLightToOdometry) {
+                        continue
+                    }
+                }
                 formatLeafNode(
                     node = child,
                     parentConcept = concept,
@@ -605,6 +797,38 @@ object LampReportUiParser {
                     hasPresenceSensor = hasPresenceSensor,
                 )?.let { directItems += it }
             }
+        }
+
+        if (promoteLightToOdometry && (directDurationSeconds != null || lightModeEntries.isNotEmpty())) {
+            lightActivitySlot.value = buildLightActivitySummary(
+                directActiveSeconds = directDurationSeconds,
+                modeEntries = lightModeEntries,
+                uptimeSeconds = uptimeSeconds,
+            )
+        } else if (lightModeEntries.isNotEmpty()) {
+            val emittingEntries = lightModeEntries.filter { LightModeEnum.isEmittingCode(it.code) }
+            val totalActiveSeconds = directDurationSeconds ?: saturatingSum(emittingEntries.map { it.durationSeconds })
+            val combinedItems = mutableListOf<SpecificMetricItemUi>()
+            if (directDurationSeconds == null && emittingEntries.isNotEmpty()) {
+                combinedItems += buildDurationMetricItem(
+                    label = "Active Time",
+                    seconds = totalActiveSeconds,
+                    uptimeSeconds = uptimeSeconds,
+                    showDutyRatio = true,
+                    tone = MetricTone.CYAN,
+                    icon = MetricIcon.UPTIME,
+                )
+            }
+            combinedItems += directItems
+            for (entry in lightModeEntries) {
+                combinedItems += buildLightModeDurationItem(
+                    entry = entry,
+                    uptimeSeconds = uptimeSeconds,
+                    totalActiveSeconds = totalActiveSeconds.takeIf { it > 0uL },
+                )
+            }
+            directItems.clear()
+            directItems += combinedItems
         }
 
         if (directItems.isNotEmpty()) {
@@ -623,9 +847,201 @@ object LampReportUiParser {
                 children = nested.children,
                 uptimeSeconds = uptimeSeconds,
                 hasPresenceSensor = hasPresenceSensor,
+                lightActivitySlot = lightActivitySlot,
                 outGroups = outGroups,
             )
         }
+    }
+
+    private fun buildLightActivitySummary(
+        directActiveSeconds: ULong?,
+        modeEntries: List<LightModeDurationEntry>,
+        uptimeSeconds: ULong?,
+    ): LightActivitySummaryUi {
+        val emittingEntries = modeEntries.filter { LightModeEnum.isEmittingCode(it.code) }
+        val nonEmittingEntries = modeEntries.filterNot { LightModeEnum.isEmittingCode(it.code) }
+
+        val totalActiveSeconds = directActiveSeconds ?: saturatingSum(emittingEntries.map { it.durationSeconds })
+        val activeRatio = if (uptimeSeconds != null && uptimeSeconds > 0uL && totalActiveSeconds <= uptimeSeconds) {
+            (totalActiveSeconds.toDouble() / uptimeSeconds.toDouble()).toFloat().coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        val activePercentText = activeRatio?.let { ratio ->
+            val activePct = ratio * 100f
+            val offPct = (100f - activePct).coerceAtLeast(0f)
+            String.format(Locale.US, "%.1f%% active • %.1f%% off", activePct, offPct)
+        }
+
+        val activeModeItems = emittingEntries.map { entry ->
+            buildLightModeDurationItem(
+                entry = entry,
+                uptimeSeconds = uptimeSeconds,
+                totalActiveSeconds = totalActiveSeconds.takeIf { it > 0uL },
+            )
+        }
+
+        // Plain `Off` is already captured by `X% off` in the headline Active tile; show a concise
+        // muted inactive breakdown only when additional non-emitting states (e.g. Standby) exist.
+        val hasDetailedInactiveStates = nonEmittingEntries.any { it.code != LightModeEnum.OFF.code }
+        val inactiveNote = if (hasDetailedInactiveStates) {
+            nonEmittingEntries.joinToString(" • ") { entry ->
+                val baseName = LightModeEnum.formatCode(entry.code)
+                val label = if (entry.index != null) "$baseName #${entry.index}" else baseName
+                val duration = formatDurationSeconds(entry.durationSeconds)
+                val pct = if (uptimeSeconds != null && uptimeSeconds > 0uL && entry.durationSeconds <= uptimeSeconds) {
+                    val ratio = (entry.durationSeconds.toDouble() / uptimeSeconds.toDouble()) * 100.0
+                    String.format(Locale.US, " (%.1f%%)", ratio)
+                } else {
+                    ""
+                }
+                "$label $duration$pct"
+            }
+        } else {
+            null
+        }
+
+        return LightActivitySummaryUi(
+            activeDurationText = formatDurationSeconds(totalActiveSeconds),
+            activePercentText = activePercentText,
+            activeRatio = activeRatio,
+            activeModes = activeModeItems,
+            inactiveNote = inactiveNote,
+        )
+    }
+
+    private fun saturatingSum(values: Iterable<ULong>): ULong =
+        values.fold(0uL) { acc, v ->
+            if (ULong.MAX_VALUE - acc < v) ULong.MAX_VALUE else acc + v
+        }
+
+    private fun parseLightModeDurationEntry(
+        structure: CompactFieldStreamDocument.CfsNode.Structure,
+    ): LightModeDurationEntry? {
+        if (structure.children.isEmpty()) return null
+
+        var modeCode: Int? = null
+        var durationSeconds: ULong? = null
+        var modeIndex: Int? = null
+
+        for (child in structure.children) {
+            val numeric = child as? CompactFieldStreamDocument.CfsNode.Numeric ?: return null
+            val unsigned = numeric.asUnsigned() ?: return null
+            when (numeric.code) {
+                CfsNumeric.CODE.code -> {
+                    if (modeCode != null) return null
+                    modeCode = unsigned.toInt()
+                }
+
+                CfsNumeric.DURATION_SECONDS.code -> {
+                    if (durationSeconds != null) return null
+                    durationSeconds = unsigned
+                }
+
+                CfsNumeric.INDEX.code -> {
+                    if (modeIndex != null) return null
+                    modeIndex = unsigned.toInt()
+                }
+
+                else -> return null
+            }
+        }
+
+        val resolvedCode = modeCode ?: return null
+        val resolvedDuration = durationSeconds ?: return null
+        return LightModeDurationEntry(
+            code = resolvedCode,
+            durationSeconds = resolvedDuration,
+            index = modeIndex,
+        )
+    }
+
+    private fun buildLightModeDurationItem(
+        entry: LightModeDurationEntry,
+        uptimeSeconds: ULong?,
+        totalActiveSeconds: ULong?,
+    ): SpecificMetricItemUi {
+        val baseName = LightModeEnum.formatCode(entry.code)
+        val label = if (entry.index != null) "$baseName #${entry.index}" else baseName
+        val mode = LightModeEnum.fromCode(entry.code)
+        val isEmitting = LightModeEnum.isEmittingCode(entry.code)
+
+        val (tone, icon) = when {
+            !isEmitting ->
+                MetricTone.DEFAULT to MetricIcon.UPTIME
+
+            mode in setOf(
+                LightModeEnum.FIREPLACE,
+                LightModeEnum.CANDLE,
+                LightModeEnum.SUNRISE,
+                LightModeEnum.SUNSET,
+            ) -> MetricTone.AMBER to MetricIcon.LIGHT
+
+            entry.code in 32..47 || mode == LightModeEnum.RAINBOW || mode == LightModeEnum.AURORA ->
+                MetricTone.CYAN to MetricIcon.COLOR
+
+            else -> MetricTone.CYAN to MetricIcon.LIGHT
+        }
+
+        val formatted = formatDurationSeconds(entry.durationSeconds)
+        val uptimePct = if (uptimeSeconds != null && uptimeSeconds > 0uL && entry.durationSeconds <= uptimeSeconds) {
+            (entry.durationSeconds.toDouble() / uptimeSeconds.toDouble()) * 100.0
+        } else {
+            null
+        }
+
+        if (isEmitting && totalActiveSeconds != null && entry.durationSeconds <= totalActiveSeconds) {
+            val activeShare = (entry.durationSeconds.toDouble() / totalActiveSeconds.toDouble()).toFloat().coerceIn(0f, 1f)
+            val note = if (uptimePct != null) {
+                String.format(Locale.US, "%.1f%% of active • %.1f%% uptime", activeShare * 100f, uptimePct)
+            } else {
+                String.format(Locale.US, "%.1f%% of active", activeShare * 100f)
+            }
+            return SpecificMetricItemUi(
+                label = label,
+                value = formatted,
+                secondaryNote = note,
+                progressRatio = activeShare,
+                tone = tone,
+                icon = icon,
+            )
+        }
+
+        return buildDurationMetricItem(
+            label = label,
+            seconds = entry.durationSeconds,
+            uptimeSeconds = uptimeSeconds,
+            showDutyRatio = true,
+            tone = tone,
+            icon = icon,
+        )
+    }
+
+    private fun buildDurationMetricItem(
+        label: String,
+        seconds: ULong,
+        uptimeSeconds: ULong?,
+        showDutyRatio: Boolean,
+        tone: MetricTone,
+        icon: MetricIcon,
+    ): SpecificMetricItemUi {
+        val formatted = formatDurationSeconds(seconds)
+        val ratio = if (showDutyRatio && uptimeSeconds != null && uptimeSeconds > 0uL && seconds <= uptimeSeconds) {
+            (seconds.toDouble() / uptimeSeconds.toDouble()).toFloat().coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        val note = ratio?.let {
+            String.format(Locale.US, "%.1f%% of total uptime", it * 100f)
+        }
+        return SpecificMetricItemUi(
+            label = label,
+            value = formatted,
+            secondaryNote = note,
+            progressRatio = ratio,
+            tone = tone,
+            icon = icon,
+        )
     }
 
     private fun isPureMetadataCodeWrapper(structure: CompactFieldStreamDocument.CfsNode.Structure): Boolean {
@@ -743,23 +1159,18 @@ object LampReportUiParser {
         when (vocab) {
             CfsNumeric.DURATION_SECONDS -> {
                 val seconds = node.asUnsigned() ?: 0uL
-                val formatted = formatDurationSeconds(seconds)
-                val showDutyRatio = uptimeSeconds != null && uptimeSeconds > 0uL &&
-                    seconds <= uptimeSeconds &&
-                    parentConcept in setOf(CfsConcept.LIGHT, CfsConcept.ACTIVE_TIME, CfsConcept.IDLE_TIME, CfsConcept.LED)
-                val ratio = if (showDutyRatio) {
-                    (seconds.toDouble() / uptimeSeconds.toDouble()).toFloat().coerceIn(0f, 1f)
-                } else {
-                    null
-                }
-                val note = ratio?.let {
-                    String.format(Locale.US, "%.1f%% of total uptime", it * 100f)
-                }
-                return SpecificMetricItemUi(
+                val showDutyRatio = parentConcept in setOf(
+                    CfsConcept.LIGHT,
+                    CfsConcept.MODE,
+                    CfsConcept.ACTIVE_TIME,
+                    CfsConcept.IDLE_TIME,
+                    CfsConcept.LED,
+                )
+                return buildDurationMetricItem(
                     label = label,
-                    value = formatted,
-                    secondaryNote = note,
-                    progressRatio = ratio,
+                    seconds = seconds,
+                    uptimeSeconds = uptimeSeconds,
+                    showDutyRatio = showDutyRatio,
                     tone = if (parentConcept == CfsConcept.LIGHT || parentConcept == CfsConcept.ACTIVE_TIME) {
                         MetricTone.CYAN
                     } else {
@@ -921,6 +1332,16 @@ object LampReportUiParser {
                     bytes >= 1_048_576uL -> String.format(Locale.US, "%.1f MB", bytes.toDouble() / 1_048_576.0)
                     bytes >= 1_024uL -> String.format(Locale.US, "%.1f KB", bytes.toDouble() / 1_024.0)
                     else -> "$bytes B"
+                }
+                return SpecificMetricItemUi(label = label, value = formatted, tone = alertTone, icon = icon)
+            }
+
+            CfsNumeric.CODE -> {
+                val formatted = if (parentConcept == CfsConcept.MODE) {
+                    node.asUnsigned()?.let { LightModeEnum.formatCode(it.toInt()) }
+                        ?: formatGenericNumeric(node, vocab)
+                } else {
+                    formatGenericNumeric(node, vocab)
                 }
                 return SpecificMetricItemUi(label = label, value = formatted, tone = alertTone, icon = icon)
             }
