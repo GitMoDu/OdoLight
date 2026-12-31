@@ -4,6 +4,7 @@
 #include <IntegerRay.h>
 #include "Model.h"
 #include "OklchPalette.h"
+#include "FireplaceFlame.h"
 
 
 class StripDrawer : public IntegerRay::IRayDrawer
@@ -19,7 +20,7 @@ private:
 	IntegerRay::component_t WhiteBlend = 0;
 	IntegerRay::component_t FireplaceBlend = 0;
 	IntegerRay::component_t BrightBlend = 0; // 0 is the dim palette, max is the bright palette.
-	uint32_t FireplacePhaseOffsetMicros;
+	FireplaceFlame Flame;
 	const uint16_t HiddenFirst;
 	const uint16_t HiddenLast;
 	const IntegerRay::color_t& WhiteColor;
@@ -34,11 +35,11 @@ private:
 
 
 public:
-	StripDrawer(const OklchPalette& palette, const uint32_t fireplacePhaseOffsetMicros,
+	StripDrawer(const OklchPalette& palette, const bool topLayer,
 		const uint16_t hiddenFirst, const uint16_t hiddenLast, const IntegerRay::color_t& whiteColor)
 		: IntegerRay::IRayDrawer()
 		, Palette(palette)
-		, FireplacePhaseOffsetMicros(fireplacePhaseOffsetMicros % CouchLight::AnimationToFireplace::FlickerPeriodMicros)
+		, Flame(topLayer)
 		, HiddenFirst(hiddenFirst)
 		, HiddenLast(hiddenLast)
 		, WhiteColor(whiteColor)
@@ -148,6 +149,11 @@ public:
 			buffer.Set(IntegerRay::ColorModel::Internal::FromRGB(0, 0, 0), buffer.GetCount() - 1 - i);
 		}
 
+		if (FireplaceBlend > 0)
+		{
+			Flame.Prepare(timestamp / 1000, count);
+		}
+
 		for (uint16_t index = 0; index < count; ++index)
 		{
 			const IntegerSignal::FixedPoint::ScalarFraction::ufraction16_t indexProgress = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::GetScalar<uint32_t>(
@@ -173,7 +179,7 @@ public:
 
 			if (FireplaceBlend > 0)
 			{
-				IntegerRay::color_t flame = GetFireplaceColor(timestamp, index);
+				IntegerRay::color_t flame = GetFireplaceColor(index);
 				flame.red = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(filter, flame.red);
 				flame.green = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(filter, flame.green);
 				flame.blue = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(filter, flame.blue);
@@ -239,25 +245,25 @@ private:
 		AnimatorWhiteBlend.Stop();
 	}
 
-	IntegerRay::color_t GetFireplaceColor(const uint32_t timestamp, const uint16_t index) const
+	IntegerRay::color_t GetFireplaceColor(const uint16_t index)
 	{
-		using Scalar = IntegerSignal::FixedPoint::ScalarFraction::UFraction16;
-		const uint32_t period = CouchLight::AnimationToFireplace::FlickerPeriodMicros;
-		const uint32_t horizontalPhase = (uint32_t(index) * 733000UL) % period;
-		const uint32_t phase = (timestamp % period + FireplacePhaseOffsetMicros + horizontalPhase) % period;
-		const uint32_t halfPeriod = period / 2;
-		const uint32_t triangle = phase < halfPeriod ? phase : CouchLight::AnimationToFireplace::FlickerPeriodMicros - phase;
-		const auto flicker = Scalar::GetScalar<uint32_t>(triangle, halfPeriod);
-		const auto hue = Scalar::Fraction(flicker, CouchLight::AnimationToFireplace::HueRange);
-		const auto flameBrightness = Scalar::Interpolate(
-			flicker,
-			static_cast<IntegerRay::component_t>(IntegerRay::ColorModel::Internal::COMPONENT_MAX / 6),
-			IntegerRay::ColorModel::Internal::COMPONENT_MAX);
-		const auto brightness = Scalar::Fraction(
-			Scalar::GetScalar<uint32_t>(flameBrightness, IntegerRay::ColorModel::Internal::COMPONENT_MAX),
-			CouchLight::AnimationToFireplace::BrightnessValue);
-		return IntegerSignal::RgbFraction16::ColorHsv(
-			hue, CouchLight::AnimationToFireplace::SaturationValue, brightness);
+		FireplaceFlame::Rgb rgb = FireplaceFlame::GetColor(Flame.GetHeat(index));
+		uint8_t percent = CouchLight::FireplaceTuning::Live.Brightness;
+
+		const uint8_t spark = Flame.GetSpark(index);
+		if (spark > rgb.Red / 3)
+		{
+			rgb = { spark, uint8_t((uint16_t(spark) * 150) >> 8), uint8_t(spark >> 3) };
+			percent = CouchLight::FireplaceTuning::Live.SparkBrightness;
+		}
+
+		const IntegerRay::component_t brightness = static_cast<IntegerRay::component_t>(
+			uint32_t(IntegerRay::ColorModel::Internal::COMPONENT_MAX) * (percent < 100 ? percent : 100) / 100);
+		IntegerRay::color_t color = IntegerRay::ColorModel::Internal::FromRGB(rgb.Red, rgb.Green, rgb.Blue);
+		color.red = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(brightness, color.red);
+		color.green = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(brightness, color.green);
+		color.blue = IntegerSignal::FixedPoint::ScalarFraction::UFraction16::Fraction(brightness, color.blue);
+		return color;
 	}
 
 	IntegerRay::component_t GetFilterAt(const uint16_t index, const uint16_t count)

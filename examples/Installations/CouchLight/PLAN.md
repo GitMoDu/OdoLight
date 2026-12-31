@@ -20,7 +20,7 @@ The old CouchLight implementation did not have persistent odometry, so there is 
 
 ## Before final deploy
 
-- [x] Disable `COUCHLIGHT_TUNING` in `CouchLight.ino` to restore daily odometry saves.
+- [x] Disable `COUCHLIGHT_TUNING` in `CouchLight.ino` to restore 8-hourly odometry saves.
 - [x] Upload the deployment build after a recent tuning-mode save to minimize unsaved odometry loss.
 
 ## Remaining verification
@@ -34,4 +34,4 @@ The old CouchLight implementation did not have persistent odometry, so there is 
 
 ## Next deployment
 
-- [ ] Improve the fireplace effect; details to be determined.
+- [ ] Improve the fireplace effect: two-layer flame with sparks implemented; verify on the lamp.

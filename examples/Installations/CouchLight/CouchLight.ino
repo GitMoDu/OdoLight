@@ -7,7 +7,7 @@
 // Development flags.
 //#define COUCHLIGHT_DEBUG // Error codes over USB serial.
 //#define COUCHLIGHT_DEBUG_ERROR_BLINKS // Counted LED pulses instead of the optical boot error report.
-//#define COUCHLIGHT_TUNING // Save odometry every 5 minutes and log performance over USB serial. Disable for the final deploy.
+//#define COUCHLIGHT_TUNING // Save odometry every 5 minutes and tune the fireplace over USB serial. Disable for the final deploy.
 
 #if defined(COUCHLIGHT_TUNING)
 //#define INTEGERRAY_PERFORMANCE_LOG
@@ -31,6 +31,7 @@
 #include "BootErrorOutput.h"
 #include "StripDrawer.h"
 #include "StateController.h"
+#include "FireplaceTuningTask.h"
 
 
 // Process scheduler and persistent odometry state.
@@ -66,15 +67,19 @@ IntegerRay::Engine::PerformanceLogTask<> TopPerformanceLog(SchedulerBase, TopEng
 IntegerRay::Engine::PerformanceLogTask<> BottomPerformanceLog(SchedulerBase, BottomEngine, Serial, "Bottom");
 #endif
 
+#if defined(COUCHLIGHT_TUNING)
+FireplaceTuningTask FireplaceTuner(SchedulerBase, Serial);
+#endif
+
 // Colored mode palette, shared by both strips.
 OklchPalette Palette{};
 CouchLight::ColorTuning::Grader GlobalGrader{};
 
-// The upper strip is phase-shifted to keep the vertically separated flame layers from flickering identically.
-StripDrawer TopDrawer(Palette, CouchLight::AnimationToFireplace::VerticalLayerPhaseOffsetMicros,
+// The strips are the upper and lower layers of the fireplace flame.
+StripDrawer TopDrawer(Palette, true,
 	Device::StripTop::HiddenFirst, Device::StripTop::HiddenLast,
 	CouchLight::AnimationToWhiteLighting::TopColorValue);
-StripDrawer BottomDrawer(Palette, 0,
+StripDrawer BottomDrawer(Palette, false,
 	Device::StripBottom::HiddenFirst, Device::StripBottom::HiddenLast,
 	CouchLight::AnimationToWhiteLighting::BottomColorValue);
 
@@ -93,8 +98,11 @@ StateControllerTask<Device::Button::Pin, decltype(TopEngine), decltype(BottomEng
 
 void setup()
 {
-#if defined(COUCHLIGHT_DEBUG) || defined(INTEGERRAY_PERFORMANCE_LOG)
+#if defined(COUCHLIGHT_DEBUG) || defined(COUCHLIGHT_TUNING) || defined(INTEGERRAY_PERFORMANCE_LOG)
 	Serial.begin(115200);
+#endif
+#if defined(COUCHLIGHT_TUNING)
+	FireplaceTuner.Start();
 #endif
 #if defined(INTEGERRAY_PERFORMANCE_LOG)
 	TopPerformanceLog.Start();

@@ -87,11 +87,7 @@ namespace CouchLight
 	namespace AnimationToFireplace
 	{
 		static constexpr uint32_t Duration = 1000000 * 2;
-		static constexpr IntegerRay::component_t SaturationValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX;
-		static constexpr IntegerRay::component_t BrightnessValue = IntegerRay::ColorModel::Internal::COMPONENT_MAX / 5;
-		static constexpr uint32_t FlickerPeriodMicros = 1200000;
-		static constexpr uint32_t VerticalLayerPhaseOffsetMicros = FlickerPeriodMicros / 4;
-		static constexpr IntegerSignal::Trigonometry::angle_t HueRange = IntegerSignal::Trigonometry::GetAngle(36);
+		// The flame itself is tuned in FireplaceTuning.h.
 	}
 
 	namespace AnimationToWhiteLighting

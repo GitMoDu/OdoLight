@@ -117,7 +117,7 @@ namespace Device
 #if defined(COUCHLIGHT_TUNING)
 		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL * 5UL;
 #else
-		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL * 60UL * 24UL;
+		static constexpr uint32_t WritePeriodMillis = 1000UL * 60UL * 60UL * 8UL;
 #endif
 		static constexpr Inertia::Components::DateTime::TextDateStruct OdometryStartDate =
 			Inertia::Components::DateTime::TextDateStruct::Get(2026, 12, 29);
@@ -131,7 +131,7 @@ namespace Device
 	namespace Version
 	{
 		static constexpr uint8_t Major = 2;
-		static constexpr uint8_t Minor = 1;
+		static constexpr uint8_t Minor = 2;
 		static constexpr uint8_t Patch = 0;
 		static constexpr Inertia::Components::CompactFieldStream::Documents::ErrorReport::FirmwareVersionStruct Firmware{
 			Major, Minor, Patch

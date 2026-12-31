@@ -33,44 +33,22 @@ namespace CouchLight
 
 			using CfsConcept = OdoLight::InstallationReport::CfsConcept;
 			using CfsNumeric = OdoLight::InstallationReport::CfsNumeric;
-			using Encoder = OdoLight::InstallationReport::CfsEncoder;
+			using LightMode = OdoLight::LightModeEnum;
 
-			template<uint8_t ModeCode, uint64_t ExtraMetrics::LightSection::*DurationMember>
-			struct ModeDurationField
-			{
-				static Inertia::Components::CompactFieldStream::Schema::Result Write(
-					Encoder& encoder, const ExtraMetrics::LightSection& value)
-				{
-					using ResultEnum = OdoLight::InstallationReport::CfsResult;
-					ResultEnum result = encoder.WriteMeta(
-						Inertia::Components::CompactFieldStream::MetaEnum::StructureBeginId,
-						static_cast<uint64_t>(CfsConcept::Mode));
-					if (result == ResultEnum::Success)
-					{
-						result = encoder.WriteUnsigned(CfsNumeric::Code, ModeCode);
-					}
-					if (result == ResultEnum::Success)
-					{
-						result = encoder.WriteUnsigned(CfsNumeric::DurationSeconds, value.*DurationMember);
-					}
-					if (result == ResultEnum::Success)
-					{
-						result = encoder.WriteMeta(Inertia::Components::CompactFieldStream::MetaEnum::StructureEnd);
-					}
-					return Inertia::Components::CompactFieldStream::Schema::FromCodec(result);
-				}
-			};
+			template<LightMode Mode, uint64_t ExtraMetrics::LightSection::*DurationMember>
+			using ModeDurationField = OdoLight::InstallationReport::LightModeDurationField<
+				ExtraMetrics::LightSection, Mode, DurationMember>;
 
 			using LightField = Inertia::Components::CompactFieldStream::Schema::Structure<
 				ExtraMetrics,
 				ExtraMetrics::LightSection,
 				&ExtraMetrics::Light,
 				static_cast<uint64_t>(CfsConcept::Light),
-				ModeDurationField<static_cast<uint8_t>(CouchLight::LightStateEnum::Off), &ExtraMetrics::LightSection::OffSeconds>,
-				ModeDurationField<static_cast<uint8_t>(CouchLight::LightStateEnum::ColoredDim), &ExtraMetrics::LightSection::ColoredDimSeconds>,
-				ModeDurationField<static_cast<uint8_t>(CouchLight::LightStateEnum::ColoredBright), &ExtraMetrics::LightSection::ColoredBrightSeconds>,
-				ModeDurationField<static_cast<uint8_t>(CouchLight::LightStateEnum::WhiteLighting), &ExtraMetrics::LightSection::WhiteLightingSeconds>,
-				ModeDurationField<static_cast<uint8_t>(CouchLight::LightStateEnum::Fireplace), &ExtraMetrics::LightSection::FireplaceSeconds>>;
+				ModeDurationField<LightMode::Off, &ExtraMetrics::LightSection::OffSeconds>,
+				ModeDurationField<LightMode::ColorSoft, &ExtraMetrics::LightSection::ColoredDimSeconds>,
+				ModeDurationField<LightMode::ColorVivid, &ExtraMetrics::LightSection::ColoredBrightSeconds>,
+				ModeDurationField<LightMode::White, &ExtraMetrics::LightSection::WhiteLightingSeconds>,
+				ModeDurationField<LightMode::Fireplace, &ExtraMetrics::LightSection::FireplaceSeconds>>;
 
 			using ButtonField = Inertia::Components::CompactFieldStream::Schema::Structure<
 				ExtraMetrics,
