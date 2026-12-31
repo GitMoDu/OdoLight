@@ -144,10 +144,6 @@ class LampDetailFragment : Fragment() {
             }
         }
 
-        binding.cardDetailHero.setOnClickListener {
-            showIconPickerDialog()
-        }
-
         binding.btnToggleRawCfs.setOnClickListener {
             isRawCfsExpanded = !isRawCfsExpanded
             updateRawCfsExpansionUi()
